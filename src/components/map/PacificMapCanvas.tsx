@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Compass, Crosshair, Minus, Plus, RotateCcw } from 'lucide-react';
-import { isPointOnLand, LANDMASSES } from '../../data/landmasses';
+import { Compass, Crosshair, Globe, Minus, Plus, RotateCcw } from 'lucide-react';
+import { isPointOnLand, LANDMASSES, WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
 import { useGameStore } from '../../store/gameStore';
-import { Base, Fleet } from '../../types/game';
+import { Base, FACTION_META, Fleet, isHostile } from '../../types/game';
 
-const MAP_W = 1600;
-const MAP_H = 900;
+const MAP_W = WORLD_MAP_W;
+const MAP_H = WORLD_MAP_H;
 
 export const PacificMapCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -118,13 +118,22 @@ export const PacificMapCanvas: React.FC = () => {
     ctx.lineTo(MAP_W, 625);
     ctx.stroke();
     ctx.fillStyle = 'rgba(214, 186, 128, 0.45)';
-    ctx.font = '11px "JetBrains Mono", monospace';
-    ctx.fillText('EQUATOR 0°', 980, 618);
+    ctx.font = '12px "JetBrains Mono", monospace';
+    ctx.fillText('EQUATOR 0°', 1720, 616);
+
+    // Ocean Name Watermarks
+    ctx.fillStyle = 'rgba(217, 188, 122, 0.28)';
+    ctx.font = 'bold 26px "Noto Serif TC", serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('PACIFIC OCEAN・太平洋', 1860, 665);
+    ctx.fillText('INDIAN OCEAN・印度洋', 790, 790);
+    ctx.fillText('ATLANTIC OCEAN・大西洋', 95, 760);
+    ctx.fillText('ATLANTIC OCEAN・大西洋', 2710, 480);
     ctx.restore();
 
-    // Decorative Compass Rose in open Pacific
-    const cx = 1230;
-    const cy = 695;
+    // Decorative Compass Rose in South Pacific
+    const cx = 1980;
+    const cy = 835;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.strokeStyle = 'rgba(197, 160, 89, 0.25)';
@@ -164,7 +173,40 @@ export const PacificMapCanvas: React.FC = () => {
       ctx.stroke();
     }
 
-    // 4. Sea Lanes between bases
+    // Helper to draw wrap-around aware segment across x=0..MAP_W
+    const drawWrappedSegment = (x1: number, y1: number, x2: number, y2: number) => {
+      const dx = x2 - x1;
+      if (Math.abs(dx) <= MAP_W / 2) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      } else {
+        // Wrap across East-West Atlantic edge
+        const midY = (y1 + y2) / 2;
+        if (x1 > x2) {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(MAP_W, midY);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, midY);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(0, midY);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(MAP_W, midY);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+      }
+    };
+
+    // 4. Sea Lanes between bases (wrap-around aware)
     const drawnEdges = new Set<string>();
     ctx.save();
     ctx.setLineDash([5, 7]);
@@ -177,10 +219,7 @@ export const PacificMapCanvas: React.FC = () => {
         drawnEdges.add(edgeKey);
         const nb = bases[nId];
         if (!nb) continue;
-        ctx.beginPath();
-        ctx.moveTo(base.x, base.y);
-        ctx.lineTo(nb.x, nb.y);
-        ctx.stroke();
+        drawWrappedSegment(base.x, base.y, nb.x, nb.y);
       }
     }
     ctx.restore();
@@ -192,30 +231,26 @@ export const PacificMapCanvas: React.FC = () => {
       if (fleet.route.length > 0) {
         ctx.save();
         ctx.strokeStyle =
-          fleet.mission === 'SUPPLY'
-            ? '#f1c40f'
-            : fleet.faction === 'IJN'
-            ? '#e74c3c'
-            : '#5dade2';
+          fleet.mission === 'SUPPLY' ? '#f1c40f' : FACTION_META[fleet.faction].color;
         ctx.lineWidth = fleet.id === selectedFleetId ? 3.5 : 2;
         ctx.setLineDash([9, 5]);
-        ctx.beginPath();
-        ctx.moveTo(fleet.x, fleet.y);
+        let prevX = fleet.x;
+        let prevY = fleet.y;
         for (const wpId of fleet.route) {
           const wp = bases[wpId];
-          if (wp) ctx.lineTo(wp.x, wp.y);
+          if (wp) {
+            drawWrappedSegment(prevX, prevY, wp.x, wp.y);
+            prevX = wp.x;
+            prevY = wp.y;
+          }
         }
-        ctx.stroke();
         ctx.restore();
       } else if (fleet.targetX != null && fleet.targetY != null) {
         ctx.save();
         ctx.strokeStyle = '#5ef2d6';
         ctx.lineWidth = fleet.id === selectedFleetId ? 3 : 1.8;
         ctx.setLineDash([7, 5]);
-        ctx.beginPath();
-        ctx.moveTo(fleet.x, fleet.y);
-        ctx.lineTo(fleet.targetX, fleet.targetY);
-        ctx.stroke();
+        drawWrappedSegment(fleet.x, fleet.y, fleet.targetX, fleet.targetY);
 
         // Draw open-ocean target crosshair
         ctx.setLineDash([]);
@@ -236,19 +271,12 @@ export const PacificMapCanvas: React.FC = () => {
       // Draw radar patrol circle if patrolling in open ocean
       if (!fleet.baseId && fleet.mission === 'PATROL' && fleet.targetX == null) {
         ctx.save();
-        ctx.strokeStyle =
-          fleet.faction === 'IJN'
-            ? 'rgba(231, 76, 60, 0.35)'
-            : 'rgba(93, 173, 226, 0.35)';
-        ctx.fillStyle =
-          fleet.faction === 'IJN'
-            ? 'rgba(231, 76, 60, 0.08)'
-            : 'rgba(93, 173, 226, 0.08)';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = FACTION_META[fleet.faction].color;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.6;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.arc(fleet.x, fleet.y, 68, 0, Math.PI * 2);
-        ctx.fill();
         ctx.stroke();
         ctx.restore();
       }
@@ -259,7 +287,7 @@ export const PacificMapCanvas: React.FC = () => {
     for (const base of Object.values(bases)) {
       const isSelected = base.id === selectedBaseId;
       const isOpTarget = base.id === playerOpTarget;
-      const color = base.faction === 'IJN' ? '#b82936' : '#1f6aa5';
+      const color = FACTION_META[base.faction].color;
       const radius = base.isHQ ? 14 : 10;
 
       // Operation target outer ring
@@ -341,7 +369,7 @@ export const PacificMapCanvas: React.FC = () => {
 
       const isSelected = fleet.id === selectedFleetId;
       const isPlayer = fleet.faction === playerFaction;
-      const badgeColor = fleet.faction === 'IJN' ? '#c9303e' : '#2579ba';
+      const badgeColor = FACTION_META[fleet.faction].color;
 
       ctx.save();
       ctx.translate(drawX, drawY);
@@ -475,7 +503,7 @@ export const PacificMapCanvas: React.FC = () => {
 
     const hit = findHit(clientX, clientY);
     if (hit.base) {
-      const mission = hit.base.faction === playerFaction ? 'MOVE' : 'INVADE';
+      const mission = isHostile(hit.base.faction, playerFaction) ? 'INVADE' : 'MOVE';
       dispatchFleet(selFleet.id, hit.base.id, mission);
       return true;
     }
@@ -522,11 +550,21 @@ export const PacificMapCanvas: React.FC = () => {
     }));
   };
 
+  const jumpToRegion = (centerX: number, centerY: number, zoom = 0.78) => {
+    const el = containerRef.current;
+    if (!el) return;
+    setCamera({
+      zoom,
+      x: el.clientWidth / 2 - centerX * zoom,
+      y: el.clientHeight / 2 - centerY * zoom,
+    });
+  };
+
   const resetCamera = () => {
     const el = containerRef.current;
     if (!el) return;
-    const fitZoom = Math.min(el.clientWidth / MAP_W, el.clientHeight / MAP_H) * 0.94;
-    const clampedZoom = Math.max(0.45, Math.min(1.15, fitZoom));
+    const fitZoom = Math.min(el.clientWidth / MAP_W, el.clientHeight / MAP_H) * 0.96;
+    const clampedZoom = Math.max(0.32, Math.min(1.1, fitZoom));
     setCamera({
       zoom: clampedZoom,
       x: (el.clientWidth - MAP_W * clampedZoom) / 2,
@@ -576,7 +614,7 @@ export const PacificMapCanvas: React.FC = () => {
           <Plus className="h-4 w-4" />
         </button>
         <button
-          onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.45, c.zoom * 0.85) }))}
+          onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.3, c.zoom * 0.85) }))}
           className="rounded p-1.5 hover:bg-white/10"
           title="縮小海圖"
         >
@@ -585,10 +623,38 @@ export const PacificMapCanvas: React.FC = () => {
         <button
           onClick={resetCamera}
           className="rounded p-1.5 hover:bg-white/10"
-          title="重置視角"
+          title="全球全景"
         >
           <RotateCcw className="h-4 w-4" />
         </button>
+        <div className="mx-1 h-4 w-px bg-[#c5a059]/40" />
+        <div className="hidden items-center gap-1 md:flex">
+          <Globe className="h-3.5 w-3.5 text-[#c5a059]" />
+          <button
+            onClick={() => jumpToRegion(320, 340, 0.85)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
+          >
+            歐非大西洋
+          </button>
+          <button
+            onClick={() => jumpToRegion(860, 620, 0.85)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
+          >
+            印度洋
+          </button>
+          <button
+            onClick={() => jumpToRegion(1620, 520, 0.78)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
+          >
+            太平洋
+          </button>
+          <button
+            onClick={() => jumpToRegion(2420, 460, 0.82)}
+            className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
+          >
+            美洲運河
+          </button>
+        </div>
         <div className="mx-1 h-4 w-px bg-[#c5a059]/40" />
         <button
           onClick={() => setWaypointMode((w) => !w)}
@@ -600,18 +666,23 @@ export const PacificMapCanvas: React.FC = () => {
           title="開啟後左鍵點擊任意海面即可派遣已選艦隊前往該海域哨戒"
         >
           <Crosshair className="h-3.5 w-3.5" />
-          {waypointMode ? '請點擊海面座標...' : '海面航點模式'}
+          {waypointMode ? '點擊海面...' : '海面航點'}
         </button>
         <div className="mx-1 h-4 w-px bg-[#c5a059]/40" />
-        <div className="flex items-center gap-2 px-1 text-[11px]">
+        <div className="hidden items-center gap-2 px-1 text-[10px] xl:flex">
           <Compass className="h-3.5 w-3.5 text-[#c5a059]" />
           <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#b82936]" /> IJN
+            <span className="h-2 w-2 rounded-full bg-[#c0392b]" /> IJN
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#1f6aa5]" /> USN
+            <span className="h-2 w-2 rounded-full bg-[#5c6670]" /> KMS
           </span>
-          <span className="text-[#a9bdd1]">右鍵點擊海面/基地即可直航・拖曳平移</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#1f6aa5]" /> USN
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#2e8b57]" /> RN
+          </span>
         </div>
       </div>
     </div>

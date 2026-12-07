@@ -2,16 +2,20 @@ import { formatGameDate } from '../data/scenarios';
 import { createShipFromBlueprint, SHIP_BLUEPRINTS } from '../data/ships';
 import { TECH_TREE } from '../data/tech';
 import {
+  ALL_FACTIONS,
   Base,
   Faction,
+  FACTION_META,
+  FactionState,
   Fleet,
   GameState,
+  isHostile,
   Ship,
   TelegramMessage,
 } from '../types/game';
-import { initiateBattle } from './battle';
+import { advanceBattlePhase, applyBattleResult, initiateBattle } from './battle';
 import { createCouncilSession } from './council';
-import { findSeaRoute, getDistance } from './pathfinding';
+import { findSeaRoute, getDistance, getWrappedDeltaX, wrapX } from './pathfinding';
 
 function pushTelegram(
   list: TelegramMessage[],
@@ -69,31 +73,18 @@ export function advanceOneDay(prevState: GameState): GameState {
   const nextDay = prevState.dayCount + 1;
   const dateStr = formatGameDate(prevState.startDate, nextDay);
 
-  // Clone mutable layers
-  const factions = {
-    IJN: {
-      ...prevState.factions.IJN,
-      resources: { ...prevState.factions.IJN.resources },
-      completedTechIds: [...prevState.factions.IJN.completedTechIds],
-      activeResearch: prevState.factions.IJN.activeResearch
-        ? { ...prevState.factions.IJN.activeResearch }
-        : null,
-      currentOperation: prevState.factions.IJN.currentOperation
-        ? { ...prevState.factions.IJN.currentOperation }
-        : null,
-    },
-    USN: {
-      ...prevState.factions.USN,
-      resources: { ...prevState.factions.USN.resources },
-      completedTechIds: [...prevState.factions.USN.completedTechIds],
-      activeResearch: prevState.factions.USN.activeResearch
-        ? { ...prevState.factions.USN.activeResearch }
-        : null,
-      currentOperation: prevState.factions.USN.currentOperation
-        ? { ...prevState.factions.USN.currentOperation }
-        : null,
-    },
-  };
+  // Clone mutable layers for all 4 factions
+  const factions = {} as Record<Faction, FactionState>;
+  for (const fac of ALL_FACTIONS) {
+    const src = prevState.factions[fac];
+    factions[fac] = {
+      ...src,
+      resources: { ...src.resources },
+      completedTechIds: [...src.completedTechIds],
+      activeResearch: src.activeResearch ? { ...src.activeResearch } : null,
+      currentOperation: src.currentOperation ? { ...src.currentOperation } : null,
+    };
+  }
 
   const bases: Record<string, Base> = {};
   for (const [k, b] of Object.entries(prevState.bases)) {
@@ -178,7 +169,7 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   // 3. Tech Research Progress
-  for (const fac of ['IJN', 'USN'] as Faction[]) {
+  for (const fac of ALL_FACTIONS) {
     const fState = factions[fac];
     if (fState.activeResearch) {
       fState.activeResearch.progressDays += 1;
@@ -212,9 +203,9 @@ export function advanceOneDay(prevState: GameState): GameState {
     if (fleet.shipIds.length === 0) continue;
 
     if (fleet.baseId && fleet.route.length === 0) {
-      // Docked at friendly base: refuel, rearm, replenish air wing
+      // Docked at friendly or allied base: refuel, rearm, replenish air wing
       const base = bases[fleet.baseId];
-      if (base && base.faction === fleet.faction) {
+      if (base && !isHostile(base.faction, fleet.faction)) {
         for (const sid of fleet.shipIds) {
           const sh = ships[sid];
           if (!sh || sh.status !== 'ACTIVE') continue;
@@ -279,9 +270,11 @@ export function advanceOneDay(prevState: GameState): GameState {
           );
         }
       } else {
+        const dx = getWrappedDeltaX(fleet.x, fleet.targetX);
+        const dy = fleet.targetY - fleet.y;
         const ratio = stepPx / dist;
-        fleet.x += (fleet.targetX - fleet.x) * ratio;
-        fleet.y += (fleet.targetY - fleet.y) * ratio;
+        fleet.x = wrapX(fleet.x + dx * ratio);
+        fleet.y += dy * ratio;
       }
       continue;
     }
@@ -327,10 +320,10 @@ export function advanceOneDay(prevState: GameState): GameState {
         fleet.route.shift();
 
         // Check if enemy base
-        if (nextBase.faction !== fleet.faction) {
+        if (isHostile(nextBase.faction, fleet.faction)) {
           // Find defending fleet docked at this base if any
           const defFleet = Object.values(fleets).find(
-            (f) => f.faction !== fleet.faction && f.baseId === nextBase.id && f.shipIds.length > 0
+            (f) => isHostile(f.faction, fleet.faction) && f.baseId === nextBase.id && f.shipIds.length > 0
           );
           if (!pendingBattle) {
             pendingBattle = {
@@ -395,26 +388,34 @@ export function advanceOneDay(prevState: GameState): GameState {
           fleet.mission = 'IDLE';
         }
       } else {
-        // Move along vector
+        // Move along wrapped vector across the globe
+        const dx = getWrappedDeltaX(fleet.x, nextBase.x);
+        const dy = nextBase.y - fleet.y;
         const ratio = stepPx / dist;
-        fleet.x += (nextBase.x - fleet.x) * ratio;
-        fleet.y += (nextBase.y - fleet.y) * ratio;
+        fleet.x = wrapX(fleet.x + dx * ratio);
+        fleet.y += dy * ratio;
       }
     }
   }
 
-  // 5. Open-Sea Encounter Detection
+  // 5. Open-Sea Encounter Detection (Axis vs Allies)
   if (!pendingBattle) {
-    const ijnAtSea = Object.values(fleets).filter((f) => f.faction === 'IJN' && !f.baseId && f.shipIds.length > 0);
-    const usnAtSea = Object.values(fleets).filter((f) => f.faction === 'USN' && !f.baseId && f.shipIds.length > 0);
-    outer: for (const jf of ijnAtSea) {
-      for (const uf of usnAtSea) {
+    const axisAtSea = Object.values(fleets).filter(
+      (f) => (f.faction === 'IJN' || f.faction === 'KMS') && !f.baseId && f.shipIds.length > 0
+    );
+    const alliesAtSea = Object.values(fleets).filter(
+      (f) => (f.faction === 'USN' || f.faction === 'RN') && !f.baseId && f.shipIds.length > 0
+    );
+    outer: for (const af of axisAtSea) {
+      for (const lf of alliesAtSea) {
         const interceptRadius =
-          jf.mission === 'PATROL' || uf.mission === 'PATROL' ? 68 : 42;
-        if (getDistance(jf.x, jf.y, uf.x, uf.y) < interceptRadius) {
+          af.mission === 'PATROL' || lf.mission === 'PATROL' ? 68 : 42;
+        if (getDistance(af.x, af.y, lf.x, lf.y) < interceptRadius) {
+          const playerIsAxis =
+            prevState.playerFaction === 'IJN' || prevState.playerFaction === 'KMS';
           pendingBattle = {
-            attackerFleetId: prevState.playerFaction === 'IJN' ? jf.id : uf.id,
-            defenderFleetId: prevState.playerFaction === 'IJN' ? uf.id : jf.id,
+            attackerFleetId: playerIsAxis ? af.id : lf.id,
+            defenderFleetId: playerIsAxis ? lf.id : af.id,
             baseId: null,
           };
           break outer;
@@ -424,11 +425,11 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   // 6. Strategic Operation Completion / Deadline Check
-  for (const fac of ['IJN', 'USN'] as Faction[]) {
+  for (const fac of ALL_FACTIONS) {
     const op = factions[fac].currentOperation;
     if (op && op.status === 'ACTIVE') {
       const target = bases[op.targetBaseId];
-      if (target && target.faction === fac) {
+      if (target && !isHostile(target.faction, fac)) {
         op.status = 'COMPLETED';
         factions[fac].resources.funds += op.rewardFunds;
         factions[fac].politicalCapital = Math.min(
@@ -441,7 +442,7 @@ export function advanceOneDay(prevState: GameState): GameState {
             nextDay,
             dateStr,
             `戰略目標達成：${op.title}！`,
-            `作戰大獲全勝！大本營嘉獎資金 +${op.rewardFunds}、政治威望 +${op.rewardPoliticalCapital}。`,
+            `作戰大獲全勝！最高統帥部嘉獎資金 +${op.rewardFunds}、政治威望 +${op.rewardPoliticalCapital}。`,
             'COUNCIL'
           );
         }
@@ -463,7 +464,7 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   // 7. Recompute Victory Points
-  for (const fac of ['IJN', 'USN'] as Faction[]) {
+  for (const fac of ALL_FACTIONS) {
     factions[fac].victoryPoints = Object.values(bases)
       .filter((b) => b.faction === fac)
       .reduce((acc, b) => acc + b.strategicValue, 0);
@@ -481,25 +482,63 @@ export function advanceOneDay(prevState: GameState): GameState {
     telegrams,
   };
 
-  // 8. Run Strategic AI every 6 days
+  // 8. Run Strategic AI every 6 days for all non-player factions
   if (nextDay % 6 === 0) {
-    nextState = runStrategicAI(nextState);
+    for (const fac of ALL_FACTIONS) {
+      if (fac !== prevState.playerFaction) {
+        nextState = runStrategicAIForFaction(nextState, fac);
+      }
+    }
   }
 
   // 9. Trigger Battle if detected
   if (pendingBattle) {
+    const atkFl = nextState.fleets[pendingBattle.attackerFleetId];
+    const defFl = pendingBattle.defenderFleetId
+      ? nextState.fleets[pendingBattle.defenderFleetId]
+      : null;
+    const baseObj = pendingBattle.baseId ? nextState.bases[pendingBattle.baseId] : null;
+    const involvesPlayer =
+      atkFl?.faction === prevState.playerFaction ||
+      defFl?.faction === prevState.playerFaction ||
+      baseObj?.faction === prevState.playerFaction;
+
     const battle = initiateBattle(
       nextState,
       pendingBattle.attackerFleetId,
       pendingBattle.defenderFleetId,
       pendingBattle.baseId
     );
-    nextState = {
-      ...nextState,
-      speed: 0,
-      activeBattle: battle,
-    };
-    return nextState;
+
+    if (involvesPlayer) {
+      nextState = {
+        ...nextState,
+        speed: 0,
+        activeBattle: battle,
+      };
+      return nextState;
+    } else {
+      // Auto-resolve distant AI vs AI battle in the background and log a global news telegram
+      let autoState: GameState = { ...nextState, activeBattle: battle };
+      autoState = { ...autoState, activeBattle: advanceBattlePhase(autoState) };
+      autoState = { ...autoState, activeBattle: advanceBattlePhase(autoState, 'ALL_OUT') };
+      autoState = { ...autoState, activeBattle: advanceBattlePhase(autoState) };
+      const finalB = autoState.activeBattle!;
+      nextState = applyBattleResult(autoState);
+      nextState = {
+        ...nextState,
+        telegrams: pushTelegram(
+          nextState.telegrams,
+          nextDay,
+          dateStr,
+          `世界戰報：${finalB.locationName}海戰`,
+          `${finalB.attackerFaction} 與 ${finalB.defenderFaction} 爆發激戰！${
+            finalB.baseCaptured ? `${finalB.locationName}已易手！` : '雙方各有戰損。'
+          }`,
+          'BATTLE'
+        ),
+      };
+    }
   }
 
   // 10. Quarterly Council Meeting (Day 91, 181, 271...)
@@ -515,10 +554,9 @@ export function advanceOneDay(prevState: GameState): GameState {
 }
 
 /**
- * Simple but proactive Strategic AI for the non-player faction.
+ * Proactive Strategic AI for each non-player global naval power.
  */
-function runStrategicAI(state: GameState): GameState {
-  const aiFaction: Faction = state.playerFaction === 'IJN' ? 'USN' : 'IJN';
+function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameState {
   const fState = state.factions[aiFaction];
   const bases = state.bases;
   const fleets = { ...state.fleets };
@@ -545,15 +583,20 @@ function runStrategicAI(state: GameState): GameState {
     }
   }
 
-  // B. Build a destroyer or cruiser if wealthy and fewer than 28 ships
+  // B. Build a cruiser if wealthy and fewer than 22 ships
   const aiShips = Object.values(ships).filter(
     (s) => s.faction === aiFaction && s.status !== 'SUNK'
   );
-  if (aiShips.length < 28 && fState.resources.funds > 3500 && fState.resources.steel > 2500) {
-    const bpId = aiFaction === 'IJN' ? 'ijn_takao' : 'usn_baltimore';
-    const bp = SHIP_BLUEPRINTS.find((b) => b.id === bpId);
+  if (aiShips.length < 22 && fState.resources.funds > 3500 && fState.resources.steel > 2500) {
+    const cruiserMap: Record<Faction, string> = {
+      IJN: 'ijn_takao',
+      KMS: 'kms_hipper',
+      USN: 'usn_baltimore',
+      RN: 'rn_county',
+    };
+    const bp = SHIP_BLUEPRINTS.find((b) => b.id === cruiserMap[aiFaction]);
     if (bp) {
-      const hqId = aiFaction === 'IJN' ? 'kure' : 'san_francisco';
+      const hqId = FACTION_META[aiFaction].hqBaseId;
       const newShip = createShipFromBlueprint(
         bp.id,
         `${bp.className}-${state.dayCount}號艦`,
@@ -576,7 +619,7 @@ function runStrategicAI(state: GameState): GameState {
     }
   }
 
-  // C. Dispatch an idle combat fleet toward an enemy frontline base occasionally
+  // C. Dispatch an idle combat fleet toward closest hostile base occasionally
   const idleCombatFleets = Object.values(fleets).filter(
     (f) =>
       f.faction === aiFaction &&
@@ -589,8 +632,7 @@ function runStrategicAI(state: GameState): GameState {
   if (idleCombatFleets.length > 0 && state.dayCount % 18 === 0) {
     const striker = idleCombatFleets[0];
     const originId = striker.baseId!;
-    // Find closest enemy base
-    const enemyBases = Object.values(bases).filter((b) => b.faction !== aiFaction);
+    const enemyBases = Object.values(bases).filter((b) => isHostile(b.faction, aiFaction));
     enemyBases.sort(
       (a, b) =>
         getDistance(bases[originId].x, bases[originId].y, a.x, a.y) -
@@ -605,6 +647,8 @@ function runStrategicAI(state: GameState): GameState {
         baseId: null,
         originBaseId: originId,
         targetBaseId: target.id,
+        targetX: null,
+        targetY: null,
         route,
       };
     }

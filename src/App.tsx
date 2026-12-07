@@ -54,10 +54,10 @@ export const App: React.FC = () => {
               className="text-2xl font-black text-[#102136]"
               style={{ fontFamily: 'var(--font-serif)' }}
             >
-              {winner === 'IJN' ? '日本聯合艦隊 制霸太平洋！' : '美國太平洋艦隊 贏得最終勝利！'}
+              {winner === 'AXIS' ? '軸心國海軍 制霸四大洋！' : '同盟國海軍 贏得全球最終勝利！'}
             </h2>
             <p className="mt-2 text-xs text-[#453a2c]">
-              敵方海軍最高總部已陷落，太平洋制海權塵埃落定。
+              敵對陣營所有最高海軍總部皆已陷落，全球制海權塵埃落定。
             </p>
             <button
               onClick={returnToTitle}

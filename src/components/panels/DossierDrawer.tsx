@@ -20,7 +20,7 @@ import { TECH_TREE } from '../../data/tech';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { getFleetSpeed } from '../../engine/simulation';
 import { useGameStore } from '../../store/gameStore';
-import { FleetMission } from '../../types/game';
+import { FACTION_META, FleetMission, isHostile } from '../../types/game';
 
 export const DossierDrawer: React.FC = () => {
   const activePanel = useGameStore((s) => s.activePanel);
@@ -92,9 +92,8 @@ const BasePanel: React.FC = () => {
             </div>
           </div>
           <span
-            className={`rounded px-2 py-0.5 font-mono text-xs font-bold text-white ${
-              base.faction === 'IJN' ? 'bg-[#b82936]' : 'bg-[#1f6aa5]'
-            }`}
+            className="rounded px-2 py-0.5 font-mono text-xs font-bold text-white"
+            style={{ backgroundColor: FACTION_META[base.faction].badgeBg }}
           >
             {base.faction} {base.isHQ ? '★總部' : ''}
           </span>
@@ -347,7 +346,7 @@ const FleetPanel: React.FC = () => {
                   .filter((b) => b.id !== fleet.baseId)
                   .map((b) => (
                     <option key={b.id} value={b.id}>
-                      [{b.faction === playerFaction ? '我方' : '敵方'}] {b.name}（{b.region}）
+                      [{b.faction === playerFaction ? '我方' : !isHostile(b.faction, playerFaction) ? '盟軍' : '敵方'}] {b.name}（{b.region}）
                     </option>
                   ))}
               </select>
@@ -501,7 +500,7 @@ const ShipyardPanel: React.FC = () => {
   const buildShip = useGameStore((s) => s.buildShip);
 
   const fState = factions[playerFaction];
-  const hqId = playerFaction === 'IJN' ? 'kure' : 'san_francisco';
+  const hqId = FACTION_META[playerFaction].hqBaseId;
   const [customName, setCustomName] = useState('');
 
   const blueprints = SHIP_BLUEPRINTS.filter(

@@ -1,7 +1,10 @@
 import {
   Admiral,
+  ALL_FACTIONS,
   Base,
   Faction,
+  FACTION_META,
+  FactionState,
   Fleet,
   GameState,
   ScenarioDefinition,
@@ -14,31 +17,31 @@ import { createShipFromBlueprint } from './ships';
 export const SCENARIOS: ScenarioDefinition[] = [
   {
     id: 'tora_1941',
-    title: '1941.12 虎！虎！虎！',
-    subtitle: '太平洋戰爭開戰前夕',
+    title: '1941.12 全球大戰爆發',
+    subtitle: '四大洋全面開戰',
     startDate: { year: 1941, month: 12, day: 1 },
     description:
-      '日軍機動部隊完成集結，正欲奪取東南亞石油命脈並重創美軍太平洋艦隊；美軍則須在兵力劣勢下死守珍珠港、中途島與澳洲航線，撐過初期風暴並展開反攻。',
+      '日軍機動部隊席捲太平洋與東南亞，德國俾斯麥艦隊與 U-Boat 狼群封鎖大西洋，英美同盟須在太平洋、印度洋、地中海與大西洋四線苦戰並展開反攻。',
     isAltHistory: false,
     difficultyLabel: '經典開局',
   },
   {
     id: 'midway_1942',
-    title: '1942.06 命運五分鐘',
-    subtitle: '中途島大海戰前夕',
+    title: '1942.06 命運轉折點',
+    subtitle: '中途島與大西洋決戰',
     startDate: { year: 1942, month: 6, day: 1 },
     description:
-      '聯合艦隊已拿下新加坡、巴厘巴板與馬尼拉，正揮師東進中途島與瓜達康納爾；美軍企業號、約克鎮號整裝待發，太平洋制海權的關鍵一戰一觸即發。',
+      '軸心國在東西兩翼達到極盛：聯合艦隊直逼中途島與印度洋，德軍威脅蘇伊士與大西洋航線；英美主力航母特遣艦隊整軍待發，決定全球制海權歸屬。',
     isAltHistory: false,
     difficultyLabel: '進階戰役',
   },
   {
     id: 'iron_ocean_1943',
-    title: '1943.09 鐵血太平洋',
-    subtitle: '架空：超巨砲與噴射航母決戰',
+    title: '1943.09 鐵血四大洋',
+    subtitle: '架空：超大和・H-44・蒙大拿・獅級決戰',
     startDate: { year: 1943, month: 9, day: 1 },
     description:
-      '架空歷史線！雙方皆突破軍工極限——超大和型 51cm 巨砲艦、伊400 潛水空母對決蒙大拿級超戰艦與艾塞克斯噴射特遣艦隊，全面決戰一觸即發。',
+      '架空超級海戰世界線！四大海軍強權皆投入終極兵器：超大和 51cm、德國 H-44 巨砲與 XXI 級電潛、美國蒙大拿級、英國獅級與噴射艦載機全面對決！',
     isAltHistory: true,
     difficultyLabel: '架空史詩',
   },
@@ -56,26 +59,12 @@ export function formatGameDate(
   return `${y}年${m}月${day}日`;
 }
 
-export function getDateParts(
-  startDate: { year: number; month: number; day: number },
-  dayCount: number
-): { year: number; month: number; day: number } {
-  const d = new Date(Date.UTC(startDate.year, startDate.month - 1, startDate.day));
-  d.setUTCDate(d.getUTCDate() + (dayCount - 1));
-  return {
-    year: d.getUTCFullYear(),
-    month: d.getUTCMonth() + 1,
-    day: d.getUTCDate(),
-  };
-}
-
 export function createInitialGameState(
   scenarioId: string,
   playerFaction: Faction
 ): GameState {
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
 
-  // Clone bases
   const bases: Record<string, Base> = {};
   for (const tpl of BASE_TEMPLATES) {
     bases[tpl.id] = {
@@ -85,7 +74,6 @@ export function createInitialGameState(
     };
   }
 
-  // Adjust base ownership by scenario
   if (scenarioId === 'midway_1942' || scenarioId === 'iron_ocean_1943') {
     bases['manila'].faction = 'IJN';
     bases['singapore'].faction = 'IJN';
@@ -94,10 +82,9 @@ export function createInitialGameState(
   }
   if (scenarioId === 'tora_1941') {
     bases['guadalcanal'].faction = 'USN';
-    bases['rabaul'].faction = 'USN';
+    bases['rabaul'].faction = 'RN';
   }
 
-  // Clone admirals
   const admirals: Record<string, Admiral> = {};
   for (const adm of ADMIRAL_TEMPLATES) {
     admirals[adm.id] = { ...adm, assignedFleetId: null };
@@ -112,8 +99,7 @@ export function createInitialGameState(
     faction: Faction,
     baseId: string,
     admiralId: string | null,
-    shipSpecs: Array<[string, string]>,
-    autoSupplyLoop?: { fromBaseId: string; toBaseId: string } | null
+    shipSpecs: Array<[string, string]>
   ) => {
     const base = bases[baseId];
     const shipIds: string[] = [];
@@ -136,13 +122,15 @@ export function createInitialGameState(
       baseId,
       originBaseId: baseId,
       targetBaseId: null,
+      targetX: null,
+      targetY: null,
       x: base.x,
       y: base.y,
       progress: 0,
       route: [],
       cargoFuel: 0,
       cargoAmmo: 0,
-      autoSupplyLoop: autoSupplyLoop ?? null,
+      autoSupplyLoop: null,
       detected: faction === playerFaction,
     };
     if (admiralId && admirals[admiralId]) {
@@ -150,11 +138,10 @@ export function createInitialGameState(
     }
   };
 
-  // ================= BUILD FLEETS BY SCENARIO =================
   const isAlt = scenarioId === 'iron_ocean_1943';
   const isMidway = scenarioId === 'midway_1942';
 
-  // IJN Fleets
+  // ================= IJN FLEETS =================
   addFleet(
     'ijn_f1',
     '第一機動艦隊',
@@ -168,7 +155,6 @@ export function createInitialGameState(
           ['ijn_shokaku', '大鳳'],
           ['ijn_takao', '高雄'],
           ['ijn_kagero', '雪風'],
-          ['ijn_kagero', '陽炎'],
         ]
       : [
           ['ijn_shokaku', '赤城'],
@@ -176,10 +162,8 @@ export function createInitialGameState(
           ['ijn_shokaku', '翔鶴'],
           ['ijn_takao', '利根'],
           ['ijn_kagero', '陽炎'],
-          ['ijn_kagero', '雪風'],
         ]
   );
-
   addFleet(
     'ijn_f2',
     '聯合艦隊主力',
@@ -192,7 +176,6 @@ export function createInitialGameState(
           ['ijn_yamato', '武藏'],
           ['ijn_ryujo', '瑞鳳'],
           ['ijn_takao', '愛宕'],
-          ['ijn_agano', '矢矧'],
           ['ijn_kagero', '時雨'],
         ]
       : [
@@ -200,27 +183,23 @@ export function createInitialGameState(
           ['ijn_nagato', '長門'],
           ['ijn_ryujo', '龍驤'],
           ['ijn_takao', '愛宕'],
-          ['ijn_agano', '阿賀野'],
           ['ijn_kagero', '不知火'],
         ]
   );
-
   addFleet(
     'ijn_f3',
     '南遣攻略艦隊',
     'IJN',
-    isMidway || isAlt ? 'rabaul' : 'takao',
+    isMidway || isAlt ? 'singapore' : 'takao',
     'kurita',
     [
       ['ijn_nagato', '陸奧'],
-      ['ijn_takao', '高雄'],
       ['ijn_takao', '摩耶'],
-      ['ijn_agano', '能代'],
+      ['ijn_agano', '阿賀野'],
       ['ijn_kagero', '夕立'],
-      ['ijn_kagero', '島風'],
+      ['ijn_ao', '知床'],
     ]
   );
-
   addFleet(
     'ijn_f4',
     '第六潛水戰隊',
@@ -240,34 +219,77 @@ export function createInitialGameState(
         ]
   );
 
+  // ================= KMS (GERMANY) FLEETS =================
   addFleet(
-    'ijn_f5',
-    '南方輸送補給船團',
-    'IJN',
-    isMidway || isAlt ? 'singapore' : 'kure',
-    null,
+    'kms_f1',
+    '北海公海艦隊',
+    'KMS',
+    'kiel',
+    'lutjens',
+    isAlt
+      ? [
+          ['kms_h44', '大德意志 (H-44)'],
+          ['kms_bismarck', '俾斯麥號'],
+          ['kms_graf_zeppelin', '齊柏林伯爵'],
+          ['kms_hipper', '歐根親王'],
+          ['kms_z36', 'Z-36'],
+        ]
+      : [
+          ['kms_bismarck', '俾斯麥號'],
+          ['kms_bismarck', '鐵必制號'],
+          ['kms_graf_zeppelin', '齊柏林伯爵'],
+          ['kms_hipper', '歐根親王'],
+          ['kms_z36', 'Z-23'],
+        ]
+  );
+  addFleet(
+    'kms_f2',
+    '大西洋狼群潛艦隊',
+    'KMS',
+    'brest',
+    'donitz',
+    isAlt
+      ? [
+          ['kms_type_xxi', 'U-2501'],
+          ['kms_type_xxi', 'U-2511'],
+          ['kms_uboat', 'U-99'],
+          ['kms_ao', '阿爾特馬克'],
+        ]
+      : [
+          ['kms_uboat', 'U-47'],
+          ['kms_uboat', 'U-99'],
+          ['kms_uboat', 'U-100'],
+          ['kms_ao', '阿爾特馬克'],
+        ]
+  );
+  addFleet(
+    'kms_f3',
+    '地中海突擊艦隊',
+    'KMS',
+    'taranto',
+    'marschall',
     [
-      ['ijn_ao', '知床'],
-      ['ijn_ao', '神威'],
-      ['ijn_kagero', '響'],
+      ['kms_bismarck', '沙恩霍斯特'],
+      ['kms_hipper', '希佩爾上將'],
+      ['kms_hipper', '布呂歇爾'],
+      ['kms_z36', 'Z-25'],
     ]
   );
 
-  // USN Fleets
+  // ================= USN FLEETS =================
   addFleet(
     'usn_f1',
-    '第16特遣艦隊 (TF-16)',
+    '第16太平洋特遣艦隊',
     'USN',
     'pearl_harbor',
     'spruance',
     isAlt
       ? [
-          ['usn_essex', '企業號 (CV-6)'],
-          ['usn_essex', '艾塞克斯 (CV-9)'],
-          ['usn_essex', '列星頓 (CV-16)'],
+          ['usn_essex', '企業號'],
+          ['usn_essex', '艾塞克斯'],
+          ['usn_essex', '列星頓'],
           ['usn_baltimore', '巴爾的摩'],
           ['usn_fletcher', '佛萊契爾'],
-          ['usn_fletcher', '強斯頓'],
         ]
       : [
           ['usn_essex', '企業號'],
@@ -275,15 +297,13 @@ export function createInitialGameState(
           ['usn_baltimore', '北安普頓'],
           ['usn_cleveland', '亞特蘭大'],
           ['usn_fletcher', '佛萊契爾'],
-          ['usn_fletcher', '莫里'],
         ]
   );
-
   addFleet(
     'usn_f2',
     '太平洋主力戰列艦隊',
     'USN',
-    isMidway ? 'pearl_harbor' : 'san_francisco',
+    'san_francisco',
     'lee',
     isAlt
       ? [
@@ -291,93 +311,129 @@ export function createInitialGameState(
           ['usn_iowa', '密蘇里號'],
           ['usn_independence', '獨立號'],
           ['usn_baltimore', '昆西號'],
-          ['usn_cleveland', '克里夫蘭'],
-          ['usn_fletcher', '尼古拉斯'],
+          ['usn_ao', '西馬龍'],
         ]
       : [
           ['usn_south_dakota', '南達科他'],
           ['usn_south_dakota', '華盛頓'],
           ['usn_independence', '約克鎮號'],
-          ['usn_baltimore', '彭薩科拉'],
           ['usn_cleveland', '海倫娜'],
-          ['usn_fletcher', '拉菲'],
+          ['usn_ao', '西馬龍'],
         ]
   );
-
   addFleet(
     'usn_f3',
-    '南太平洋反擊艦隊',
+    '大西洋特遣艦隊',
     'USN',
-    'noumea',
+    'new_york',
     'halsey',
     [
-      ['usn_independence', '薩拉托加'],
-      ['usn_baltimore', '芝加哥'],
-      ['usn_cleveland', '聖地牙哥'],
-      ['usn_fletcher', '歐班農'],
-      ['usn_fletcher', '拉德福'],
+      ['usn_iowa', '愛荷華號'],
+      ['usn_independence', '遊騎兵號'],
+      ['usn_baltimore', '威奇托'],
+      ['usn_fletcher', '拉菲'],
+      ['usn_gato', '貓鯊號'],
     ]
   );
 
+  // ================= RN (ROYAL NAVY) FLEETS =================
   addFleet(
-    'usn_f4',
-    '太平洋潛艦游擊隊',
-    'USN',
-    isMidway || isAlt ? 'midway' : 'manila',
-    null,
+    'rn_f1',
+    '皇家本土艦隊',
+    'RN',
+    'scapa_flow',
+    'tovey',
     isAlt
       ? [
-          ['usn_balao_heavy', '白魚號'],
-          ['usn_balao_heavy', '射水魚號'],
-          ['usn_gato', '貓鯊號'],
+          ['rn_lion', '獅號 (Lion)'],
+          ['rn_kgv', '喬治五世'],
+          ['rn_illustrious', '光輝號'],
+          ['rn_county', '諾福克'],
+          ['rn_tribal', '哥薩克'],
         ]
       : [
-          ['usn_gato', '貓鯊號'],
-          ['usn_gato', '鸚鵡螺號'],
-          ['usn_gato', '刺尾魚號'],
+          ['rn_kgv', '喬治五世'],
+          ['rn_kgv', '胡德號'],
+          ['rn_illustrious', '皇家方舟'],
+          ['rn_county', '諾福克'],
+          ['rn_tribal', '哥薩克'],
         ]
   );
-
   addFleet(
-    'usn_f5',
-    '太平洋補給船團',
-    'USN',
-    'san_francisco',
-    null,
+    'rn_f2',
+    '地中海艦隊 (Force H)',
+    'RN',
+    'alexandria',
+    'cunningham',
     [
-      ['usn_ao', '西馬龍'],
-      ['usn_ao', '尼奧紹'],
-      ['usn_fletcher', '西姆斯'],
+      ['rn_kgv', '厭戰號'],
+      ['rn_illustrious', '勝利號'],
+      ['rn_county', '薩福克'],
+      ['rn_tribal', '傑維斯'],
+      ['rn_tclass', '海神號'],
+    ]
+  );
+  addFleet(
+    'rn_f3',
+    '遠東印度洋艦隊',
+    'RN',
+    isMidway || isAlt ? 'colombo' : 'singapore',
+    'somerville',
+    [
+      ['rn_kgv', '威爾斯親王'],
+      ['rn_illustrious', '不屈號'],
+      ['rn_county', '多塞特郡'],
+      ['rn_tribal', '部族號'],
+      ['rn_ao', '波浪號'],
     ]
   );
 
-  const ijnStartTech = isAlt
-    ? ['radar_1', 'air_1', 'air_2', 'ord_1', 'ord_2', 'ord_3']
-    : isMidway
-    ? ['air_1', 'ord_1']
-    : [];
-
-  const usnStartTech = isAlt
+  const baseTech = isAlt
     ? ['radar_1', 'radar_2', 'air_1', 'air_2', 'ord_1', 'ord_2', 'ord_3']
     : isMidway
     ? ['radar_1', 'air_1']
-    : ['radar_1'];
+    : [];
 
-  const ijnOpTarget =
-    scenarioId === 'tora_1941'
-      ? 'singapore'
-      : scenarioId === 'midway_1942'
-      ? 'midway'
-      : 'pearl_harbor';
+  const opTargets: Record<Faction, string> = {
+    IJN: scenarioId === 'tora_1941' ? 'singapore' : scenarioId === 'midway_1942' ? 'midway' : 'pearl_harbor',
+    KMS: scenarioId === 'tora_1941' ? 'gibraltar' : 'scapa_flow',
+    USN: scenarioId === 'tora_1941' ? 'truk' : 'saipan',
+    RN: scenarioId === 'tora_1941' ? 'taranto' : 'brest',
+  };
 
-  const usnOpTarget =
-    scenarioId === 'tora_1941'
-      ? 'truk'
-      : scenarioId === 'midway_1942'
-      ? 'guadalcanal'
-      : 'saipan';
+  const factions = {} as Record<Faction, FactionState>;
+  for (const fac of ALL_FACTIONS) {
+    const targetId = opTargets[fac];
+    factions[fac] = {
+      faction: fac,
+      resources: isAlt
+        ? { funds: 13000, steel: 10500, oil: 11500, aluminum: 4800 }
+        : { funds: 8200, steel: 7000, oil: 7800, aluminum: 3000 },
+      politicalCapital: 68,
+      navyBudgetShare: 54,
+      completedTechIds:
+        fac === 'USN' || fac === 'RN'
+          ? Array.from(new Set([...baseTech, 'radar_1']))
+          : [...baseTech],
+      activeResearch: null,
+      currentOperation: {
+        id: `op_${fac}_1`,
+        title: `奪取 ${bases[targetId].name}`,
+        targetBaseId: targetId,
+        type: 'CAPTURE',
+        deadlineDay: 90,
+        rewardFunds: 5500,
+        rewardPoliticalCapital: 20,
+        status: 'ACTIVE',
+      },
+      victoryPoints: Object.values(bases)
+        .filter((b) => b.faction === fac)
+        .reduce((acc, b) => acc + b.strategicValue, 0),
+    };
+  }
 
   const dateStr = formatGameDate(scenario.startDate, 1);
+  const firstPlayerFleet = Object.values(fleets).find((f) => f.faction === playerFaction);
 
   return {
     screen: 'PLAYING',
@@ -387,54 +443,7 @@ export function createInitialGameState(
     startDate: { ...scenario.startDate },
     speed: 0,
     weatherGlobal: 'CALM',
-    factions: {
-      IJN: {
-        faction: 'IJN',
-        resources: isAlt
-          ? { funds: 12000, steel: 9500, oil: 11000, aluminum: 4500 }
-          : { funds: 7500, steel: 6200, oil: 6800, aluminum: 2600 },
-        politicalCapital: 65,
-        navyBudgetShare: 52,
-        completedTechIds: ijnStartTech,
-        activeResearch: null,
-        currentOperation: {
-          id: 'op_ijn_1',
-          title: `奪取 ${bases[ijnOpTarget].name}`,
-          targetBaseId: ijnOpTarget,
-          type: 'CAPTURE',
-          deadlineDay: 90,
-          rewardFunds: 5000,
-          rewardPoliticalCapital: 20,
-          status: 'ACTIVE',
-        },
-        victoryPoints: Object.values(bases)
-          .filter((b) => b.faction === 'IJN')
-          .reduce((acc, b) => acc + b.strategicValue, 0),
-      },
-      USN: {
-        faction: 'USN',
-        resources: isAlt
-          ? { funds: 14000, steel: 11500, oil: 13000, aluminum: 5200 }
-          : { funds: 9200, steel: 8000, oil: 9500, aluminum: 3400 },
-        politicalCapital: 70,
-        navyBudgetShare: 55,
-        completedTechIds: usnStartTech,
-        activeResearch: null,
-        currentOperation: {
-          id: 'op_usn_1',
-          title: `攻佔 ${bases[usnOpTarget].name}`,
-          targetBaseId: usnOpTarget,
-          type: 'CAPTURE',
-          deadlineDay: 90,
-          rewardFunds: 5500,
-          rewardPoliticalCapital: 20,
-          status: 'ACTIVE',
-        },
-        victoryPoints: Object.values(bases)
-          .filter((b) => b.faction === 'USN')
-          .reduce((acc, b) => acc + b.strategicValue, 0),
-      },
-    },
+    factions,
     bases,
     ships,
     fleets,
@@ -444,19 +453,16 @@ export function createInitialGameState(
         id: 'tg_init_1',
         day: 1,
         dateStr,
-        title: `${scenario.title} — 作戰開始`,
-        body:
-          playerFaction === 'IJN'
-            ? `聯合艦隊司令長官就任！本季大本營作戰目標為「奪取 ${bases[ijnOpTarget].name}」。請留意各基地燃料與彈藥存量，適時派遣補給船團支援前線！`
-            : `太平洋艦隊總司令就任！本季聯席會議作戰目標為「攻佔 ${bases[usnOpTarget].name}」。善用美國工業產能、雷達科技與補給船團壓制敵軍！`,
+        title: `${scenario.title} — ${FACTION_META[playerFaction].name}就任`,
+        body: `司令長官就任！全球四大洋戰火已燃。本季作戰目標為「奪取 ${bases[opTargets[playerFaction]].name}」。可透過右鍵點擊海面任意處自由航行與哨戒，亦可穿越巴拿馬／蘇伊士運河或大西洋環繞航線轉戰全球！`,
         category: 'COUNCIL',
         read: false,
       },
     ],
     council: null,
     activeBattle: null,
-    selectedBaseId: playerFaction === 'IJN' ? 'kure' : 'pearl_harbor',
-    selectedFleetId: playerFaction === 'IJN' ? 'ijn_f1' : 'usn_f1',
+    selectedBaseId: FACTION_META[playerFaction].hqBaseId,
+    selectedFleetId: firstPlayerFleet?.id ?? null,
     activePanel: 'NONE',
     winner: null,
   };

@@ -78,7 +78,13 @@ export const LeftSidebar: React.FC = () => {
           className="brass-btn mt-2.5 flex w-full items-center justify-center gap-1.5 rounded py-2 text-xs"
         >
           <Landmark className="h-4 w-4" />
-          {playerFaction === 'IJN' ? '召開大本營會議' : '召開聯席會議'}
+          {playerFaction === 'IJN'
+            ? '召開大本營會議'
+            : playerFaction === 'KMS'
+            ? '召開最高統帥會議'
+            : playerFaction === 'RN'
+            ? '召開帝國國防會議'
+            : '召開聯席會議'}
         </button>
       </div>
 

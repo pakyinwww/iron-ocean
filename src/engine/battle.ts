@@ -1,12 +1,13 @@
 import { TECH_TREE } from '../data/tech';
 import {
   Admiral,
+  ALL_FACTIONS,
   Base,
   BattleLogEntry,
   BattleShipSnapshot,
   BattleState,
   Faction,
-  Fleet,
+  FACTION_META,
   GameState,
   Ship,
   TacticalStance,
@@ -97,7 +98,8 @@ export function initiateBattle(
   const base = baseId ? state.bases[baseId] : null;
 
   const attackerFaction = atkFleet.faction;
-  const defenderFaction: Faction = attackerFaction === 'IJN' ? 'USN' : 'IJN';
+  const defenderFaction: Faction =
+    defFleet?.faction ?? base?.faction ?? (attackerFaction === 'IJN' || attackerFaction === 'KMS' ? 'USN' : 'IJN');
 
   const atkShips = atkFleet.shipIds.map((id) => state.ships[id]).filter(Boolean);
   const defShips = defFleet
@@ -713,7 +715,7 @@ export function applyBattleResult(state: GameState): GameState {
     } else if (fleets[battle.attackerFleetId] && battle.stance === 'RETREAT') {
       // Return attacker to origin base if retreating
       const fl = fleets[battle.attackerFleetId];
-      const home = fl.originBaseId ?? (fl.faction === 'IJN' ? 'kure' : 'pearl_harbor');
+      const home = fl.originBaseId ?? FACTION_META[fl.faction].hqBaseId;
       if (bases[home]) {
         fleets[battle.attackerFleetId] = {
           ...fl,
@@ -726,19 +728,25 @@ export function applyBattleResult(state: GameState): GameState {
     bases[b.id] = b;
   }
 
-  // Recompute VP
+  // Recompute VP for all 4 factions
   const factions = { ...state.factions };
-  for (const fac of ['IJN', 'USN'] as Faction[]) {
+  for (const fac of ALL_FACTIONS) {
     const vp = Object.values(bases)
       .filter((b) => b.faction === fac)
       .reduce((acc, b) => acc + b.strategicValue, 0);
     factions[fac] = { ...factions[fac], victoryPoints: vp };
   }
 
-  // Check HQ capture victory
+  // Check global alliance victory (both enemy HQs captured)
   let winner = state.winner;
-  if (bases['kure']?.faction === 'USN') winner = 'USN';
-  if (bases['san_francisco']?.faction === 'IJN') winner = 'IJN';
+  const axisHQsFallen =
+    (bases['kure']?.faction === 'USN' || bases['kure']?.faction === 'RN') &&
+    (bases['kiel']?.faction === 'USN' || bases['kiel']?.faction === 'RN');
+  const alliesHQsFallen =
+    (bases['san_francisco']?.faction === 'IJN' || bases['san_francisco']?.faction === 'KMS') &&
+    (bases['scapa_flow']?.faction === 'IJN' || bases['scapa_flow']?.faction === 'KMS');
+  if (axisHQsFallen) winner = 'ALLIES';
+  if (alliesHQsFallen) winner = 'AXIS';
 
   return {
     ...state,

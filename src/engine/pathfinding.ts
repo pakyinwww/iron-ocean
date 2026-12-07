@@ -1,3 +1,4 @@
+import { WORLD_MAP_W } from '../data/landmasses';
 import { Base } from '../types/game';
 
 /**
@@ -31,12 +32,25 @@ export function findSeaRoute(
     }
   }
 
-  // Fallback direct leg if disconnected
   return [targetBaseId];
 }
 
+/**
+ * Shortest horizontal delta on a horizontally wrapping world map (0..WORLD_MAP_W).
+ */
+export function getWrappedDeltaX(fromX: number, toX: number): number {
+  let dx = toX - fromX;
+  if (dx > WORLD_MAP_W / 2) dx -= WORLD_MAP_W;
+  else if (dx < -WORLD_MAP_W / 2) dx += WORLD_MAP_W;
+  return dx;
+}
+
+export function wrapX(x: number): number {
+  return ((x % WORLD_MAP_W) + WORLD_MAP_W) % WORLD_MAP_W;
+}
+
 export function getDistance(x1: number, y1: number, x2: number, y2: number): number {
-  const dx = x2 - x1;
+  const dx = getWrappedDeltaX(x1, x2);
   const dy = y2 - y1;
   return Math.hypot(dx, dy);
 }

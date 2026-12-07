@@ -31,8 +31,10 @@ export const TopCommandBar: React.FC = () => {
 
   const pf = factions[playerFaction];
   const dateStr = formatGameDate(startDate, dayCount);
-  const totalVP = Math.max(1, factions.IJN.victoryPoints + factions.USN.victoryPoints);
-  const ijnPct = Math.round((factions.IJN.victoryPoints / totalVP) * 100);
+  const axisVP = factions.IJN.victoryPoints + factions.KMS.victoryPoints;
+  const alliesVP = factions.USN.victoryPoints + factions.RN.victoryPoints;
+  const totalVP = Math.max(1, axisVP + alliesVP);
+  const axisPct = Math.round((axisVP / totalVP) * 100);
 
   const handleSave = () => {
     if (saveGame()) {
@@ -125,14 +127,14 @@ export const TopCommandBar: React.FC = () => {
           </div>
         )}
 
-        {/* VP Bar */}
-        <div className="hidden w-24 shrink-0 flex-col gap-0.5 2xl:flex" title="太平洋制海權分數 (IJN vs USN)">
+        {/* VP Bar (Axis vs Allies) */}
+        <div className="hidden w-28 shrink-0 flex-col gap-0.5 2xl:flex" title="全球制海權分數 (軸心 vs 同盟)">
           <div className="flex justify-between font-mono text-[10px]">
-            <span className="text-[#f07b85]">IJN {factions.IJN.victoryPoints}</span>
-            <span className="text-[#7bc0f0]">USN {factions.USN.victoryPoints}</span>
+            <span className="text-[#f07b85]">軸心 {axisVP}</span>
+            <span className="text-[#7bc0f0]">同盟 {alliesVP}</span>
           </div>
           <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#1f6aa5]">
-            <div className="h-full bg-[#b82936]" style={{ width: `${ijnPct}%` }} />
+            <div className="h-full bg-[#b82936]" style={{ width: `${axisPct}%` }} />
           </div>
         </div>
 

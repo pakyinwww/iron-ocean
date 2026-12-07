@@ -1,4 +1,66 @@
-export type Faction = 'IJN' | 'USN';
+export type Faction = 'IJN' | 'KMS' | 'USN' | 'RN';
+
+export type Alliance = 'AXIS' | 'ALLIES';
+
+export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'USN', 'RN'];
+
+export function getAlliance(faction: Faction): Alliance {
+  return faction === 'IJN' || faction === 'KMS' ? 'AXIS' : 'ALLIES';
+}
+
+export function isHostile(a: Faction, b: Faction): boolean {
+  return getAlliance(a) !== getAlliance(b);
+}
+
+export const FACTION_META: Record<
+  Faction,
+  {
+    name: string;
+    shortName: string;
+    hqBaseId: string;
+    alliance: Alliance;
+    color: string;
+    badgeBg: string;
+    flagLabel: string;
+  }
+> = {
+  IJN: {
+    name: '日本帝國聯合艦隊',
+    shortName: '日本 IJN',
+    hqBaseId: 'kure',
+    alliance: 'AXIS',
+    color: '#c0392b',
+    badgeBg: '#b82936',
+    flagLabel: '旭日旗',
+  },
+  KMS: {
+    name: '德國海軍 (Kriegsmarine)',
+    shortName: '德國 KMS',
+    hqBaseId: 'kiel',
+    alliance: 'AXIS',
+    color: '#5c6670',
+    badgeBg: '#464f59',
+    flagLabel: '鐵十字',
+  },
+  USN: {
+    name: '美國海軍 (USN)',
+    shortName: '美國 USN',
+    hqBaseId: 'san_francisco',
+    alliance: 'ALLIES',
+    color: '#1f6aa5',
+    badgeBg: '#1f6aa5',
+    flagLabel: '星條旗',
+  },
+  RN: {
+    name: '英國皇家海軍 (RN)',
+    shortName: '英國 RN',
+    hqBaseId: 'scapa_flow',
+    alliance: 'ALLIES',
+    color: '#2e8b57',
+    badgeBg: '#257047',
+    flagLabel: '白船旗',
+  },
+};
 
 export type ShipClass = 'BB' | 'CV' | 'CVL' | 'CA' | 'CL' | 'DD' | 'SS' | 'AO';
 
@@ -212,7 +274,7 @@ export interface BattleShipSnapshot {
 export interface BattleLogEntry {
   phase: BattlePhase;
   text: string;
-  highlight?: 'IJN' | 'USN' | 'NEUTRAL' | 'CRITICAL';
+  highlight?: Faction | 'NEUTRAL' | 'CRITICAL';
 }
 
 export interface BattleState {
@@ -291,5 +353,5 @@ export interface GameState {
   selectedBaseId: string | null;
   selectedFleetId: string | null;
   activePanel: 'NONE' | 'BASE' | 'FLEET' | 'SHIPYARD' | 'LOGISTICS' | 'TECH' | 'INTEL';
-  winner: Faction | null;
+  winner: Alliance | null;
 }

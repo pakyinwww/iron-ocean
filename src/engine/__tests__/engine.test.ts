@@ -1,28 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialGameState, SCENARIOS } from '../../data/scenarios';
+import { ALL_FACTIONS } from '../../types/game';
 import { advanceBattlePhase, applyBattleResult, initiateBattle } from '../battle';
 import { createCouncilSession, finalizeCouncil, negotiateCouncil } from '../council';
-import { findSeaRoute } from '../pathfinding';
+import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
-describe('IRON OCEAN Core Engine', () => {
-  it('initializes all 3 scenarios for both IJN and USN with 20 Pacific bases', () => {
+describe('IRON OCEAN Global World Engine', () => {
+  it('initializes all 3 scenarios for all 4 global naval powers with 32 world bases', () => {
     for (const sc of SCENARIOS) {
-      for (const fac of ['IJN', 'USN'] as const) {
+      for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(20);
-        expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(8);
-        expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(30);
+        expect(Object.keys(state.bases)).toHaveLength(32);
+        expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(12);
+        expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(50);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
       }
     }
   });
 
-  it('finds valid sea-lane routes between Pacific bases', () => {
-    const state = createInitialGameState('tora_1941', 'IJN');
-    const route = findSeaRoute(state.bases, 'kure', 'pearl_harbor');
+  it('finds global sea-lane routes including Suez/Panama and Atlantic wrap-around', () => {
+    const state = createInitialGameState('tora_1941', 'KMS');
+    const route = findSeaRoute(state.bases, 'kiel', 'new_york');
     expect(route.length).toBeGreaterThan(1);
-    expect(route[route.length - 1]).toBe('pearl_harbor');
+    expect(route[route.length - 1]).toBe('new_york');
+
+    // Wrap-around distance across Atlantic seam (New York x=2562 to Scapa Flow x=205) should be ~466px, not >2300px
+    const ny = state.bases['new_york'];
+    const scapa = state.bases['scapa_flow'];
+    expect(getDistance(ny.x, ny.y, scapa.x, scapa.y)).toBeLessThan(600);
   });
 
   it('advances daily simulation, accrues resources, burns fuel at sea, and triggers council on day 91', () => {

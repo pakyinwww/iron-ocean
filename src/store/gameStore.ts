@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { WORLD_MAP_H, WORLD_MAP_W } from '../data/landmasses';
 import { createInitialGameState, formatGameDate } from '../data/scenarios';
 import { createShipFromBlueprint, getBlueprint } from '../data/ships';
 import { TECH_TREE } from '../data/tech';
@@ -183,8 +184,8 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const fleet = state.fleets[fleetId];
     if (!fleet || fleet.faction !== state.playerFaction || fleet.shipIds.length === 0) return;
 
-    const clampedX = Math.max(20, Math.min(1580, Math.round(x)));
-    const clampedY = Math.max(20, Math.min(880, Math.round(y)));
+    const clampedX = Math.max(20, Math.min(WORLD_MAP_W - 20, Math.round(x)));
+    const clampedY = Math.max(20, Math.min(WORLD_MAP_H - 20, Math.round(y)));
 
     const updatedFleet = {
       ...fleet,

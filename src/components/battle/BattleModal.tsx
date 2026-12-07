@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Flame, Moon, Plane, Shield, Wind } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
-import { BattleState, TacticalStance } from '../../types/game';
+import { BattleState, FACTION_META, TacticalStance } from '../../types/game';
 
 export const BattleModal: React.FC = () => {
   const battle = useGameStore((s) => s.activeBattle);
@@ -389,12 +389,12 @@ const BattleStageCanvas: React.FC<{ battle: BattleState }> = ({ battle }) => {
       drawFleetSilhouettes(
         battle.attackerShips,
         true,
-        battle.attackerFaction === 'IJN' ? '#a62639' : '#2c6e9e'
+        FACTION_META[battle.attackerFaction].color
       );
       drawFleetSilhouettes(
         battle.defenderShips,
         false,
-        battle.defenderFaction === 'IJN' ? '#a62639' : '#2c6e9e'
+        FACTION_META[battle.defenderFaction].color
       );
 
       // Phase-specific dynamic effects

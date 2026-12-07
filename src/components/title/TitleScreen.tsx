@@ -26,21 +26,21 @@ export const TitleScreen: React.FC = () => {
       />
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(41,92,140,0.35),rgba(7,15,25,0.92))]" />
 
-      <div className="relative z-10 mx-auto flex min-h-full max-w-6xl flex-col justify-center px-6 py-10">
+      <div className="relative z-10 mx-auto flex min-h-full max-w-6xl flex-col justify-center px-6 py-6">
         {/* Header Crest */}
-        <div className="mb-8 text-center">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#c5a059]/60 bg-[#102136]/80 px-4 py-1 text-xs tracking-[0.25em] text-[#d9bc7a] uppercase">
+        <div className="mb-6 text-center">
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[#c5a059]/60 bg-[#102136]/80 px-4 py-1 text-xs tracking-[0.25em] text-[#d9bc7a] uppercase">
             <Compass className="h-4 w-4" />
-            PACIFIC THEATER NAVAL GRAND STRATEGY
+            GLOBAL WORLD OCEAN NAVAL GRAND STRATEGY
           </div>
           <h1
-            className="text-5xl font-black tracking-[0.12em] text-[#f6ebd4] drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] md:text-6xl"
+            className="text-4xl font-black tracking-[0.12em] text-[#f6ebd4] drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] md:text-5xl"
             style={{ fontFamily: 'var(--font-serif)' }}
           >
             鐵海決斷 <span className="text-[#c5a059]">IRON OCEAN</span>
           </h1>
-          <p className="mt-3 text-sm tracking-widest text-[#b8c7d9] md:text-base">
-            太平洋海空制權・基地後勤補給・大本營軍政角力・架空超兵器戰役
+          <p className="mt-2 text-xs tracking-widest text-[#b8c7d9] md:text-sm">
+            四大海軍強權・全世界 32 戰略名港・蘇伊士／巴拿馬運河與自由海面航行
           </p>
         </div>
 
@@ -118,54 +118,70 @@ export const TitleScreen: React.FC = () => {
                 </h2>
               </div>
 
-              <div className="space-y-3">
-                <button
-                  onClick={() => setSelectedFaction('IJN')}
-                  className={`w-full rounded border-2 p-4 text-left transition-all ${
-                    selectedFaction === 'IJN'
-                      ? 'border-[#9e1f2d] bg-[#fff6f4] shadow-md'
-                      : 'border-[#8c6d3f]/40 bg-[#f2e8d2]/70 hover:border-[#9e1f2d]/60'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className="text-base font-bold text-[#8c1925]"
-                      style={{ fontFamily: 'var(--font-serif)' }}
-                    >
-                      日本帝國聯合艦隊 (IJN)
-                    </span>
-                    <span className="rounded bg-[#9e1f2d] px-2 py-0.5 font-mono text-xs font-bold text-white">
-                      旭日旗
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#42352c]">
-                    擁有精銳初期航母機動部隊、大和型巨砲與酸素魚雷夜戰優勢；須迅速確保東南亞石油命脈並在大本營與陸軍爭奪預算。
-                  </p>
-                </button>
-
-                <button
-                  onClick={() => setSelectedFaction('USN')}
-                  className={`w-full rounded border-2 p-4 text-left transition-all ${
-                    selectedFaction === 'USN'
-                      ? 'border-[#184e77] bg-[#f2f8fc] shadow-md'
-                      : 'border-[#8c6d3f]/40 bg-[#f2e8d2]/70 hover:border-[#184e77]/60'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className="text-base font-bold text-[#123d60]"
-                      style={{ fontFamily: 'var(--font-serif)' }}
-                    >
-                      美國太平洋艦隊 (USN)
-                    </span>
-                    <span className="rounded bg-[#184e77] px-2 py-0.5 font-mono text-xs font-bold text-white">
-                      星條旗
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#42352c]">
-                    背靠無與倫比的美國本土鋼鐵石油產能、領先雷達火控與強大防空火力；穩住珍珠港與中途島後展開跳島大反攻。
-                  </p>
-                </button>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
+                {(
+                  [
+                    {
+                      id: 'IJN' as Faction,
+                      title: '日本帝國聯合艦隊 (IJN)',
+                      tag: '軸心・旭日旗',
+                      tagBg: 'bg-[#b82936]',
+                      activeBorder: 'border-[#9e1f2d] bg-[#fff6f4]',
+                      desc: '精銳航母機動部隊與大和巨砲，主戰太平洋與東南亞石油命脈。',
+                    },
+                    {
+                      id: 'KMS' as Faction,
+                      title: '德國海軍 (KMS)',
+                      tag: '軸心・鐵十字',
+                      tagBg: 'bg-[#464f59]',
+                      activeBorder: 'border-[#333c45] bg-[#f4f6f8]',
+                      desc: '俾斯麥號、齊柏林伯爵與 U-Boat 狼群，爭奪大西洋與地中海制海權。',
+                    },
+                    {
+                      id: 'USN' as Faction,
+                      title: '美國海軍 (USN)',
+                      tag: '同盟・星條旗',
+                      tagBg: 'bg-[#1f6aa5]',
+                      activeBorder: 'border-[#184e77] bg-[#f2f8fc]',
+                      desc: '雄厚工業產能與雷達科技，橫跨太平洋、巴拿馬運河與大西洋雙線反攻。',
+                    },
+                    {
+                      id: 'RN' as Faction,
+                      title: '英國皇家海軍 (RN)',
+                      tag: '同盟・白船旗',
+                      tagBg: 'bg-[#257047]',
+                      activeBorder: 'border-[#1e5c3a] bg-[#f1faf4]',
+                      desc: '日不落帝國全球基地網（斯卡帕灣、直布羅陀、蘇伊士、新加坡、雪梨）。',
+                    },
+                  ] as const
+                ).map((fac) => (
+                  <button
+                    key={fac.id}
+                    onClick={() => setSelectedFaction(fac.id)}
+                    className={`w-full rounded border-2 p-3 text-left transition-all ${
+                      selectedFaction === fac.id
+                        ? `${fac.activeBorder} shadow-md`
+                        : 'border-[#8c6d3f]/40 bg-[#f2e8d2]/70 hover:border-[#8c6d3f]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="text-sm font-bold text-[#102136]"
+                        style={{ fontFamily: 'var(--font-serif)' }}
+                      >
+                        {fac.title}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded px-2 py-0.5 font-mono text-[10px] font-bold text-white ${fac.tagBg}`}
+                      >
+                        {fac.tag}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-[#42352c]">
+                      {fac.desc}
+                    </p>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -175,7 +191,7 @@ export const TitleScreen: React.FC = () => {
                 className="brass-btn flex w-full items-center justify-center gap-2 rounded py-3 text-base shadow-md"
               >
                 <Play className="h-5 w-5 fill-current" />
-                出擊 — 開始太平洋戰役
+                出擊 — 開始全球海戰
               </button>
 
               {canContinue && (

@@ -1,4 +1,4 @@
-import { CouncilState, Faction, GameState, Resources } from '../types/game';
+import { CouncilState, FACTION_META, GameState, isHostile, Resources } from '../types/game';
 
 export function createCouncilSession(state: GameState): CouncilState {
   const faction = state.playerFaction;
@@ -18,8 +18,15 @@ export function createCouncilSession(state: GameState): CouncilState {
   const armyShare = 100 - navyShare;
 
   const enemyBases = Object.values(state.bases)
-    .filter((b) => b.faction !== faction)
+    .filter((b) => isHostile(b.faction, faction))
     .sort((a, b) => b.strategicValue - a.strategicValue);
+
+  const councilTitle: Record<typeof faction, string> = {
+    IJN: `【第 ${quarter} 季大本營御前會議】陸軍參謀本部要求優先撥款大陸戰線，請為帝國海軍爭取造艦與石油配額！`,
+    KMS: `【第 ${quarter} 季最高統帥部會議 (OKW)】陸軍與空軍正爭奪鋼鐵與合成油配額，請為德國海軍爭取 Z 計畫與 U-Boat 預算！`,
+    USN: `【第 ${quarter} 季美軍參謀長聯席會議】歐洲戰區與陸軍航空隊正角逐工業配額，請為美國海軍爭取最大預算！`,
+    RN: `【第 ${quarter} 季帝國國防委員會】本土防空與北非陸戰開銷龐大，請為皇家海軍爭取大西洋與遠東艦隊預算！`,
+  };
 
   return {
     isOpen: true,
@@ -27,11 +34,7 @@ export function createCouncilSession(state: GameState): CouncilState {
     armyShare,
     navyShare,
     negotiationAttemptsLeft: 3,
-    negotiationLog: [
-      faction === 'IJN'
-        ? `【第 ${quarter} 季大本營御前會議】陸軍參謀本部要求優先撥款大陸戰線，請為帝國海軍爭取造艦與石油配額！`
-        : `【第 ${quarter} 季美軍參謀長聯席會議】歐洲戰區與陸軍航空隊正角逐工業配額，請為太平洋艦隊爭取最大預算！`,
-    ],
+    negotiationLog: [councilTitle[faction]],
     proposedOperationTargetId: enemyBases[0]?.id ?? null,
     budgetAllocated: false,
     quarterlyPool,
@@ -145,7 +148,7 @@ export function finalizeCouncil(
     : fState.currentOperation;
 
   // Also replenish HQ fuel & ammo slightly from quarterly allocation
-  const hqId = faction === 'IJN' ? 'kure' : 'san_francisco';
+  const hqId = FACTION_META[faction].hqBaseId;
   const bases = { ...state.bases };
   if (bases[hqId]) {
     bases[hqId] = {

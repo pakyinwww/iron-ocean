@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Handshake, Landmark, MessageSquare, ShieldAlert, Target } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
+import { isHostile } from '../../types/game';
 
 export const CouncilModal: React.FC = () => {
   const council = useGameStore((s) => s.council);
@@ -18,7 +19,7 @@ export const CouncilModal: React.FC = () => {
 
   const pf = factions[playerFaction];
   const enemyBases = Object.values(bases)
-    .filter((b) => b.faction !== playerFaction)
+    .filter((b) => isHostile(b.faction, playerFaction))
     .sort((a, b) => b.strategicValue - a.strategicValue);
 
   const effectiveTarget = selectedTarget || enemyBases[0]?.id || '';
@@ -35,6 +36,10 @@ export const CouncilModal: React.FC = () => {
               <h2 className="text-lg font-bold tracking-wider">
                 {playerFaction === 'IJN'
                   ? `第 ${council.quarter} 季・大本營御前會議`
+                  : playerFaction === 'KMS'
+                  ? `第 ${council.quarter} 季・最高統帥部會議 (OKW)`
+                  : playerFaction === 'RN'
+                  ? `第 ${council.quarter} 季・帝國國防委員會`
                   : `第 ${council.quarter} 季・美軍參謀長聯席會議`}
               </h2>
               <p className="text-[11px] text-[#b8c7d9]">
