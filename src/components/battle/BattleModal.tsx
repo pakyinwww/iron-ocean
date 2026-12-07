@@ -1,0 +1,459 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Crosshair, Flame, Moon, Plane, Shield, Wind } from 'lucide-react';
+import { useGameStore } from '../../store/gameStore';
+import { BattleState, TacticalStance } from '../../types/game';
+
+export const BattleModal: React.FC = () => {
+  const battle = useGameStore((s) => s.activeBattle);
+  const stepBattle = useGameStore((s) => s.stepBattle);
+  const finishBattle = useGameStore((s) => s.finishBattle);
+
+  const [selectedStance, setSelectedStance] = useState<TacticalStance>('ALL_OUT');
+
+  if (!battle) return null;
+
+  const stanceOptions: Array<{
+    id: TacticalStance;
+    label: string;
+    desc: string;
+    icon: React.FC<{ className?: string }>;
+  }> = [
+    {
+      id: 'ALL_OUT',
+      label: '全力進攻',
+      desc: '戰艦與巡洋艦全火力砲雷擊決戰',
+      icon: Flame,
+    },
+    {
+      id: 'CARRIER_STANDOFF',
+      label: '遠距空襲',
+      desc: '拉開距離避免砲戰，發動第二波艦載機打擊',
+      icon: Plane,
+    },
+    {
+      id: 'NIGHT_TORPEDO',
+      label: '夜戰突擊',
+      desc: '切入近距夜戰，魚雷威力暴增',
+      icon: Moon,
+    },
+    {
+      id: 'RETREAT',
+      label: '煙幕撤退',
+      desc: '保存主力艦艇，施放煙幕脫離戰場',
+      icon: Wind,
+    },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
+      <div className="dossier-panel flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg">
+        {/* Top Header */}
+        <div className="dossier-header flex items-center justify-between px-5 py-3">
+          <div className="flex items-center gap-2.5">
+            <Crosshair className="h-5 w-5 text-[#f07b85]" />
+            <div>
+              <h2 className="text-base font-bold tracking-wider">
+                海空遭遇戰 — {battle.locationName}
+              </h2>
+              <p className="text-[11px] text-[#b8c7d9]">
+                天候：{battle.weather === 'CLEAR' ? '晴朗' : battle.weather === 'CLOUDY' ? '多雲' : '暴風雨'}
+                ・先制索敵：{battle.reconWinner === 'TIE' ? '均勢' : battle.reconWinner}
+              </p>
+            </div>
+          </div>
+
+          {/* Phase Stepper */}
+          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+            {(
+              [
+                { id: 'RECON', label: '1.索敵' },
+                { id: 'AIR', label: '2.航空戰' },
+                { id: 'SURFACE', label: '3.砲雷擊' },
+                { id: 'RESULT', label: '4.戰報' },
+              ] as const
+            ).map((p) => (
+              <span
+                key={p.id}
+                className={`rounded px-2 py-0.5 font-bold ${
+                  battle.phase === p.id
+                    ? 'bg-[#c5a059] text-[#102136]'
+                    : 'bg-white/10 text-[#9eb5cc]'
+                }`}
+              >
+                {p.label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Animated Naval Battle Canvas Stage */}
+        <div className="relative h-56 w-full shrink-0 border-b-2 border-[#8c6d3f] bg-[#0b1c2e]">
+          <BattleStageCanvas battle={battle} />
+        </div>
+
+        {/* Middle: Ship Lists & Combat Log */}
+        <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 text-xs lg:grid-cols-12">
+          {/* Attacker Fleet */}
+          <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
+            <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
+              <span>進攻方 ({battle.attackerFaction})</span>
+              <span className="font-mono text-[10px]">
+                存活 {battle.attackerShips.filter((s) => !s.sunk).length}/{battle.attackerShips.length}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {battle.attackerShips.map((s) => (
+                <div
+                  key={s.shipId}
+                  className={`rounded border px-2 py-1 ${
+                    s.sunk
+                      ? 'border-[#b82936]/50 bg-[#fce8ea] line-through opacity-75'
+                      : 'border-[#8c6d3f]/30 bg-white'
+                  }`}
+                >
+                  <div className="flex justify-between font-bold">
+                    <span>
+                      [{s.shipClass}] {s.name}
+                    </span>
+                    <span className="font-mono text-[10px]">
+                      {s.sunk ? '擊沉' : `${s.hp}/${s.maxHp}`}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-[#ddd0b6]">
+                    <div
+                      className="h-full bg-[#3a6b4c]"
+                      style={{ width: `${Math.round((s.hp / s.maxHp) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Center Combat Log */}
+          <div className="flex flex-col rounded border border-[#8c6d3f]/50 bg-[#faf3e3] p-3 lg:col-span-4">
+            <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
+              <Shield className="h-4 w-4 text-[#8c6d3f]" />
+              戰場即時電報
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1 text-[11px] leading-relaxed">
+              {battle.logs.map((entry, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded border-l-3 px-2 py-1 ${
+                    entry.highlight === 'CRITICAL'
+                      ? 'border-[#b82936] bg-[#fce8ea] font-bold text-[#7f1c29]'
+                      : entry.highlight === 'IJN'
+                      ? 'border-[#b82936] bg-white text-[#2e231c]'
+                      : entry.highlight === 'USN'
+                      ? 'border-[#1f6aa5] bg-white text-[#1c2833]'
+                      : 'border-[#8c6d3f] bg-[#f4ead5] text-[#3d3428]'
+                  }`}
+                >
+                  {entry.text}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Defender Fleet / Base */}
+          <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
+            <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
+              <span>防禦方 ({battle.defenderFaction})</span>
+              <span className="font-mono text-[10px]">
+                存活 {battle.defenderShips.filter((s) => !s.sunk).length}/{battle.defenderShips.length}
+              </span>
+            </div>
+            {battle.defenderShips.length === 0 ? (
+              <div className="rounded bg-[#efe4cc] p-3 text-center text-[11px] text-[#5e4d36]">
+                無駐防艦隊，僅由陸上要塞守軍與基地航空隊迎擊！
+                {battle.garrisonDamageDealt > 0 && (
+                  <div className="mt-1 font-bold text-[#8c1925]">
+                    守軍已損失：{battle.garrisonDamageDealt}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {battle.defenderShips.map((s) => (
+                  <div
+                    key={s.shipId}
+                    className={`rounded border px-2 py-1 ${
+                      s.sunk
+                        ? 'border-[#b82936]/50 bg-[#fce8ea] line-through opacity-75'
+                        : 'border-[#8c6d3f]/30 bg-white'
+                    }`}
+                  >
+                    <div className="flex justify-between font-bold">
+                      <span>
+                        [{s.shipClass}] {s.name}
+                      </span>
+                      <span className="font-mono text-[10px]">
+                        {s.sunk ? '擊沉' : `${s.hp}/${s.maxHp}`}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-[#ddd0b6]">
+                      <div
+                        className="h-full bg-[#1f6aa5]"
+                        style={{ width: `${Math.round((s.hp / s.maxHp) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Command Controls */}
+        <div className="border-t border-[#8c6d3f]/50 bg-[#e8dcc0] px-5 py-3">
+          {battle.phase === 'AIR' && (
+            <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {stanceOptions.map((opt) => {
+                const Icon = opt.icon;
+                const active = selectedStance === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => setSelectedStance(opt.id)}
+                    className={`rounded border-2 p-2 text-left transition-all ${
+                      active
+                        ? 'border-[#102136] bg-[#102136] text-[#f6ebd4]'
+                        : 'border-[#8c6d3f]/50 bg-[#fffaf0] text-[#1c1a17] hover:border-[#102136]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Icon className="h-3.5 w-3.5 text-[#c5a059]" />
+                      {opt.label}
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[10px] ${
+                        active ? 'text-[#b8c7d9]' : 'text-[#5e4d36]'
+                      }`}
+                    >
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-3">
+            {battle.phase === 'RECON' && (
+              <button
+                onClick={() => stepBattle()}
+                className="brass-btn rounded px-6 py-2 text-sm shadow"
+              >
+                放飛艦載機 — 進入航空戰階段 →
+              </button>
+            )}
+            {battle.phase === 'AIR' && (
+              <button
+                onClick={() => stepBattle(selectedStance)}
+                className="crimson-btn rounded px-6 py-2 text-sm shadow"
+              >
+                執行「{stanceOptions.find((o) => o.id === selectedStance)?.label}」— 砲雷擊接戰 →
+              </button>
+            )}
+            {battle.phase === 'SURFACE' && (
+              <button
+                onClick={() => stepBattle()}
+                className="brass-btn rounded px-6 py-2 text-sm shadow"
+              >
+                統計戰果與損傷報告 →
+              </button>
+            )}
+            {battle.phase === 'RESULT' && (
+              <button
+                onClick={() => finishBattle()}
+                className="navy-btn rounded px-7 py-2 text-sm shadow"
+              >
+                確認戰報 — 返回太平洋戰略海圖
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ==================== ANIMATED BATTLE STAGE CANVAS ==================== */
+const BattleStageCanvas: React.FC<{ battle: BattleState }> = ({ battle }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let frame = 0;
+    let rafId = 0;
+
+    const render = () => {
+      frame += 1;
+      const w = canvas.clientWidth || 900;
+      const h = canvas.clientHeight || 224;
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Sky & Ocean backdrop (day vs night battle)
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.48);
+      if (battle.isNight) {
+        skyGrad.addColorStop(0, '#040a14');
+        skyGrad.addColorStop(1, '#0f2036');
+      } else if (battle.weather === 'SQUALL') {
+        skyGrad.addColorStop(0, '#2c3e50');
+        skyGrad.addColorStop(1, '#4a6070');
+      } else {
+        skyGrad.addColorStop(0, '#1d3c5c');
+        skyGrad.addColorStop(1, '#5d86a6');
+      }
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, h * 0.48);
+
+      const seaGrad = ctx.createLinearGradient(0, h * 0.48, 0, h);
+      seaGrad.addColorStop(0, battle.isNight ? '#071321' : '#133352');
+      seaGrad.addColorStop(1, battle.isNight ? '#040911' : '#0a1c30');
+      ctx.fillStyle = seaGrad;
+      ctx.fillRect(0, h * 0.48, w, h * 0.52);
+
+      // Subtle animated ocean waves
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 6; i++) {
+        const wy = h * 0.54 + i * 18;
+        const offset = ((frame * (0.4 + i * 0.1)) % 60);
+        ctx.beginPath();
+        ctx.moveTo(0, wy);
+        for (let x = 0; x <= w; x += 60) {
+          ctx.lineTo(x + offset - 60, wy + Math.sin((x + frame) * 0.05) * 2);
+        }
+        ctx.stroke();
+      }
+
+      // Draw Ship Silhouettes (Left = Attacker, Right = Defender)
+      const drawFleetSilhouettes = (
+        ships: BattleState['attackerShips'],
+        isLeft: boolean,
+        color: string
+      ) => {
+        const count = Math.min(6, ships.length);
+        for (let i = 0; i < count; i++) {
+          const s = ships[i];
+          const x = isLeft ? 75 + i * 52 : w - 75 - i * 52;
+          const y = h * 0.62 + (i % 2) * 26;
+
+          ctx.save();
+          ctx.translate(x, y);
+          if (s.sunk) {
+            ctx.rotate(isLeft ? 0.35 : -0.35);
+            ctx.globalAlpha = 0.4;
+          }
+
+          // Hull silhouette
+          ctx.fillStyle = s.sunk ? '#3a3a3a' : color;
+          ctx.beginPath();
+          ctx.moveTo(-20, 4);
+          ctx.lineTo(-16, -3);
+          ctx.lineTo(14, -3);
+          ctx.lineTo(22, 4);
+          ctx.closePath();
+          ctx.fill();
+
+          // Superstructure
+          ctx.fillStyle = s.sunk ? '#2a2a2a' : '#d6cdb8';
+          if (s.shipClass === 'CV' || s.shipClass === 'CVL') {
+            ctx.fillRect(-14, -7, 28, 4);
+            ctx.fillRect(4, -12, 5, 5);
+          } else {
+            ctx.fillRect(-7, -11, 14, 8);
+            ctx.fillRect(-2, -16, 4, 5);
+          }
+
+          // Smoke / Fire if damaged
+          if (s.hp < s.maxHp * 0.75) {
+            const puffY = -14 - ((frame + i * 19) % 24);
+            ctx.fillStyle = s.sunk ? 'rgba(220,60,40,0.75)' : 'rgba(210,210,210,0.45)';
+            ctx.beginPath();
+            ctx.arc(0, puffY, 5 + ((frame + i * 7) % 5), 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+        }
+      };
+
+      drawFleetSilhouettes(
+        battle.attackerShips,
+        true,
+        battle.attackerFaction === 'IJN' ? '#a62639' : '#2c6e9e'
+      );
+      drawFleetSilhouettes(
+        battle.defenderShips,
+        false,
+        battle.defenderFaction === 'IJN' ? '#a62639' : '#2c6e9e'
+      );
+
+      // Phase-specific dynamic effects
+      if (battle.phase === 'AIR') {
+        // Flying air squadrons & flak bursts
+        for (let i = 0; i < 5; i++) {
+          const px = ((frame * 3 + i * 140) % (w - 80)) + 40;
+          const py = 28 + (i % 3) * 18 + Math.sin(frame * 0.08 + i) * 5;
+          ctx.fillStyle = '#f5e6c8';
+          ctx.beginPath();
+          ctx.moveTo(px + 6, py);
+          ctx.lineTo(px - 5, py - 3);
+          ctx.lineTo(px - 5, py + 3);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Flak puffs
+        for (let i = 0; i < 4; i++) {
+          const fx = w * 0.25 + ((i * 173 + Math.floor(frame / 18) * 97) % (w * 0.5));
+          const fy = 30 + ((i * 31) % 45);
+          ctx.fillStyle = 'rgba(255, 196, 86, 0.55)';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 4 + (frame % 8), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (battle.phase === 'SURFACE') {
+        // Artillery shell arcs & torpedo wakes
+        const t = (frame % 50) / 50;
+        const sx = 140 + (w - 280) * t;
+        const sy = h * 0.62 - Math.sin(t * Math.PI) * 85;
+        ctx.fillStyle = '#ffcf56';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        const sx2 = w - 140 - (w - 280) * ((t + 0.5) % 1);
+        const sy2 = h * 0.65 - Math.sin(((t + 0.5) % 1) * Math.PI) * 75;
+        ctx.fillStyle = '#ff7b54';
+        ctx.beginPath();
+        ctx.arc(sx2, sy2, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Torpedo wake line in water
+        if (battle.isNight) {
+          ctx.strokeStyle = 'rgba(130, 230, 255, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(160, h * 0.78);
+          ctx.lineTo(160 + t * (w - 320), h * 0.78);
+          ctx.stroke();
+        }
+      }
+
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [battle]);
+
+  return <canvas ref={canvasRef} className="block h-full w-full" />;
+};

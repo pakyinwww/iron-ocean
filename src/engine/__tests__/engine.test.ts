@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialGameState, SCENARIOS } from '../../data/scenarios';
+import { advanceBattlePhase, applyBattleResult, initiateBattle } from '../battle';
+import { createCouncilSession, finalizeCouncil, negotiateCouncil } from '../council';
+import { findSeaRoute } from '../pathfinding';
+import { advanceOneDay } from '../simulation';
+
+describe('IRON OCEAN Core Engine', () => {
+  it('initializes all 3 scenarios for both IJN and USN with 20 Pacific bases', () => {
+    for (const sc of SCENARIOS) {
+      for (const fac of ['IJN', 'USN'] as const) {
+        const state = createInitialGameState(sc.id, fac);
+        expect(Object.keys(state.bases)).toHaveLength(20);
+        expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(8);
+        expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(30);
+        expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('finds valid sea-lane routes between Pacific bases', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const route = findSeaRoute(state.bases, 'kure', 'pearl_harbor');
+    expect(route.length).toBeGreaterThan(1);
+    expect(route[route.length - 1]).toBe('pearl_harbor');
+  });
+
+  it('advances daily simulation, accrues resources, burns fuel at sea, and triggers council on day 91', () => {
+    let state = createInitialGameState('tora_1941', 'IJN');
+    const initialFunds = state.factions.IJN.resources.funds;
+
+    // Dispatch fleet to Yokosuka
+    const f1 = state.fleets['ijn_f1'];
+    const ship0 = state.ships[f1.shipIds[0]];
+    const initialFuel = ship0.fuel;
+    state = {
+      ...state,
+      speed: 1,
+      fleets: {
+        ...state.fleets,
+        ijn_f1: {
+          ...f1,
+          baseId: null,
+          targetBaseId: 'yokosuka',
+          route: ['yokosuka'],
+          mission: 'MOVE',
+        },
+      },
+    };
+
+    const day2 = advanceOneDay(state);
+    expect(day2.dayCount).toBe(2);
+    expect(day2.factions.IJN.resources.funds).toBeGreaterThan(initialFunds);
+    expect(day2.ships[ship0.id].fuel).toBeLessThan(initialFuel);
+
+    // Jump to day 90 and verify day 91 triggers quarterly council
+    const day90State = { ...day2, dayCount: 90, activeBattle: null, council: null };
+    const day91 = advanceOneDay(day90State);
+    expect(day91.dayCount).toBe(91);
+    expect(day91.council).not.toBeNull();
+    expect(day91.speed).toBe(0);
+  });
+
+  it('negotiates and finalizes Imperial HQ Council budget allocation', () => {
+    let state = createInitialGameState('midway_1942', 'IJN');
+    state = { ...state, council: createCouncilSession(state) };
+    const beforeFunds = state.factions.IJN.resources.funds;
+    const beforeShare = state.council!.navyShare;
+
+    // Use political pressure (+10% share, -15 political capital)
+    state = negotiateCouncil(state, 'POLITICAL_PRESSURE');
+    expect(state.council!.navyShare).toBe(Math.min(72, beforeShare + 10));
+
+    state = finalizeCouncil(state, 'midway');
+    expect(state.council).toBeNull();
+    expect(state.factions.IJN.resources.funds).toBeGreaterThan(beforeFunds);
+    expect(state.factions.IJN.currentOperation?.targetBaseId).toBe('midway');
+  });
+
+  it('runs a full 4-phase naval battle and applies damage back to GameState', () => {
+    let state = createInitialGameState('iron_ocean_1943', 'IJN');
+    const battle = initiateBattle(state, 'ijn_f1', 'usn_f1', null);
+    expect(battle.phase).toBe('RECON');
+    state = { ...state, activeBattle: battle };
+
+    // RECON -> AIR
+    state = { ...state, activeBattle: advanceBattlePhase(state) };
+    expect(state.activeBattle!.phase).toBe('AIR');
+
+    // AIR -> SURFACE (Night Torpedo Charge)
+    state = { ...state, activeBattle: advanceBattlePhase(state, 'NIGHT_TORPEDO') };
+    expect(state.activeBattle!.phase).toBe('SURFACE');
+    expect(state.activeBattle!.isNight).toBe(true);
+
+    // SURFACE -> RESULT
+    state = { ...state, activeBattle: advanceBattlePhase(state) };
+    expect(state.activeBattle!.phase).toBe('RESULT');
+
+    // Apply result back to GameState
+    const after = applyBattleResult(state);
+    expect(after.activeBattle).toBeNull();
+    // Verify logs recorded events
+    expect(state.activeBattle!.logs.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('supports free open-ocean navigation to arbitrary sea coordinates and sea patrol', () => {
+    let state = createInitialGameState('tora_1941', 'IJN');
+    const f1 = state.fleets['ijn_f1'];
+    state = {
+      ...state,
+      speed: 1,
+      fleets: {
+        ...state.fleets,
+        ijn_f1: {
+          ...f1,
+          baseId: null,
+          targetBaseId: null,
+          route: [],
+          targetX: f1.x + 30,
+          targetY: f1.y + 10,
+          mission: 'PATROL',
+        },
+      },
+    };
+
+    // Advance 2 days until arrival at open-sea coordinate
+    state = advanceOneDay(state);
+    state = advanceOneDay(state);
+    const arrived = state.fleets['ijn_f1'];
+    expect(arrived.baseId).toBeNull();
+    expect(arrived.targetX).toBeNull();
+    expect(arrived.mission).toBe('PATROL');
+    expect(arrived.x).toBe(f1.x + 30);
+    expect(arrived.y).toBe(f1.y + 10);
+  });
+});

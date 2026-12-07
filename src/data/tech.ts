@@ -1,0 +1,106 @@
+import { TechNode } from '../types/game';
+
+export const TECH_TREE: TechNode[] = [
+  // --- RADAR & ELECTRONICS ---
+  {
+    id: 'radar_1',
+    name: '初期對海對空電探',
+    category: 'RADAR',
+    description: '艦隊索敵力 +15%，對空警戒與防空命中率提升。',
+    costFunds: 1800,
+    researchDays: 25,
+    bonuses: { recon: 15, aa: 10 },
+  },
+  {
+    id: 'radar_2',
+    name: '射擊指揮火控雷達',
+    category: 'RADAR',
+    description: '全艦隊砲擊命中與威力 +15%，索敵力再 +15%。',
+    costFunds: 3200,
+    researchDays: 40,
+    prereqId: 'radar_1',
+    bonuses: { recon: 15, firepower: 15 },
+  },
+  {
+    id: 'radar_3',
+    name: '夜間精密射控雷達',
+    category: 'RADAR',
+    description: '夜戰命中與威力大幅 +30%，消除夜間惡劣天候懲罰。',
+    costFunds: 4800,
+    researchDays: 50,
+    prereqId: 'radar_2',
+    isAltHistory: true,
+    bonuses: { nightCombat: 30, recon: 15 },
+  },
+
+  // --- NAVAL AVIATION ---
+  {
+    id: 'air_1',
+    name: '新銳艦載機量產計畫',
+    category: 'AVIATION',
+    description: '艦載機空襲與空戰威力 +15%（烈風/地獄貓世代）。',
+    costFunds: 2000,
+    researchDays: 30,
+    bonuses: { airAttack: 15, aa: 10 },
+  },
+  {
+    id: 'air_2',
+    name: '裝甲飛行甲板與高壓彈射',
+    category: 'AVIATION',
+    description: '航空戰出擊效率 +20%，並解鎖重裝甲大型空母建造。',
+    costFunds: 3600,
+    researchDays: 45,
+    prereqId: 'air_1',
+    bonuses: { airAttack: 20, aa: 15 },
+  },
+  {
+    id: 'air_3',
+    name: '架空：噴射艦載機聯隊',
+    category: 'AVIATION',
+    description: '橘花改 / F-80 艦載噴射戰機投入實戰，空襲威力暴增 +35%！',
+    costFunds: 6000,
+    researchDays: 60,
+    prereqId: 'air_2',
+    isAltHistory: true,
+    bonuses: { airAttack: 35, recon: 20 },
+  },
+
+  // --- ORDNANCE & SUPER-HULLS ---
+  {
+    id: 'ord_1',
+    name: '改良酸素魚雷 / VT 近炸引信',
+    category: 'ORDNANCE',
+    description: '水雷戰威力 +20%，全艦防空砲火效率 +18%。',
+    costFunds: 2200,
+    researchDays: 30,
+    bonuses: { torpedo: 20, aa: 18 },
+  },
+  {
+    id: 'ord_2',
+    name: '特大型遠洋潛艦計畫',
+    category: 'ORDNANCE',
+    description: '解鎖「伊400 潛水空母」與「白魚級重裝潛艦」建造權限。',
+    costFunds: 3800,
+    researchDays: 45,
+    prereqId: 'ord_1',
+    isAltHistory: true,
+    bonuses: {
+      torpedo: 15,
+      unlockShipBlueprintIds: ['ijn_i400', 'usn_balao_heavy'],
+    },
+  },
+  {
+    id: 'ord_3',
+    name: '架空：超巨砲戰艦計畫',
+    category: 'ORDNANCE',
+    description: '解鎖 51cm 主砲「超大和級」與 12 門主砲「蒙大拿級」超戰艦建造！',
+    costFunds: 6500,
+    researchDays: 65,
+    prereqId: 'ord_2',
+    isAltHistory: true,
+    bonuses: {
+      firepower: 20,
+      unlockShipBlueprintIds: ['ijn_super_yamato', 'usn_montana'],
+    },
+  },
+];

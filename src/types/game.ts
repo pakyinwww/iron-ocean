@@ -1,0 +1,295 @@
+export type Faction = 'IJN' | 'USN';
+
+export type ShipClass = 'BB' | 'CV' | 'CVL' | 'CA' | 'CL' | 'DD' | 'SS' | 'AO';
+
+export type ShipStatus = 'ACTIVE' | 'REPAIRING' | 'BUILDING' | 'SUNK';
+
+export type FleetMission =
+  | 'IDLE'
+  | 'MOVE'
+  | 'PATROL'
+  | 'SUPPLY'
+  | 'BOMBARD'
+  | 'INVADE';
+
+export type BattlePhase = 'RECON' | 'AIR' | 'SURFACE' | 'PURSUIT' | 'RESULT';
+
+export type TacticalStance = 'ALL_OUT' | 'CARRIER_STANDOFF' | 'NIGHT_TORPEDO' | 'RETREAT';
+
+export type GameSpeed = 0 | 1 | 2 | 4;
+
+export interface Resources {
+  funds: number;
+  steel: number;
+  oil: number;
+  aluminum: number;
+}
+
+export interface AirWing {
+  fighters: number;
+  diveBombers: number;
+  torpedoBombers: number;
+  maxCapacity: number;
+}
+
+export interface ShipBlueprint {
+  id: string;
+  name: string;
+  className: string; // e.g., "大和型", "Essex-class"
+  shipClass: ShipClass;
+  faction: Faction;
+  maxHp: number;
+  armor: number;
+  firepower: number;
+  torpedo: number;
+  aa: number;
+  speed: number; // knots
+  maxFuel: number;
+  maxAmmo: number;
+  airCapacity: number;
+  cargoCapacity: number; // for AO / transports
+  buildCost: Resources;
+  buildDays: number;
+  requiredTechId?: string;
+  isAltHistory?: boolean;
+}
+
+export interface Ship {
+  id: string;
+  blueprintId: string;
+  name: string;
+  className: string;
+  shipClass: ShipClass;
+  faction: Faction;
+  hp: number;
+  maxHp: number;
+  armor: number;
+  firepower: number;
+  torpedo: number;
+  aa: number;
+  speed: number;
+  fuel: number;
+  maxFuel: number;
+  ammo: number;
+  maxAmmo: number;
+  airWing: AirWing;
+  cargoCapacity: number;
+  exp: number; // 0..100
+  status: ShipStatus;
+  fleetId: string | null;
+  baseId: string | null; // if docked or repairing/building
+  daysRemaining: number; // for building or repairing
+}
+
+export interface Admiral {
+  id: string;
+  name: string;
+  rank: string;
+  faction: Faction;
+  command: number; // 1..100 overall fleet bonus
+  surface: number; // 1..100 gunnery/torpedo bonus
+  air: number; // 1..100 carrier air strike bonus
+  politics: number; // 1..100 council negotiation power
+  portraitCode: string; // initials / badge motif
+  bio: string;
+  assignedFleetId: string | null;
+  exp: number;
+}
+
+export interface Base {
+  id: string;
+  name: string;
+  englishName: string;
+  region: string;
+  x: number; // map coordinates 0..1600
+  y: number; // map coordinates 0..900
+  faction: Faction;
+  isHQ?: boolean;
+  portLevel: number; // 1..5
+  airfieldLevel: number; // 0..5
+  fortLevel: number; // 1..5
+  fuel: number;
+  maxFuel: number;
+  ammo: number;
+  maxAmmo: number;
+  landFighters: number;
+  landBombers: number;
+  garrison: number; // 0..1000 defense troops
+  maxGarrison: number;
+  dailyOutput: Resources; // strategic resource generation
+  neighbors: string[]; // sea lane connected base IDs
+  strategicValue: number; // VP value
+}
+
+export interface Fleet {
+  id: string;
+  name: string;
+  faction: Faction;
+  admiralId: string | null;
+  shipIds: string[];
+  mission: FleetMission;
+  baseId: string | null; // current docked base, null if at sea
+  originBaseId: string | null;
+  targetBaseId: string | null;
+  targetX?: number | null; // open-ocean destination X
+  targetY?: number | null; // open-ocean destination Y
+  x: number;
+  y: number;
+  progress: number; // 0..1 along current leg
+  route: string[]; // queued base IDs
+  cargoFuel: number;
+  cargoAmmo: number;
+  autoSupplyLoop?: {
+    fromBaseId: string;
+    toBaseId: string;
+  } | null;
+  detected: boolean;
+}
+
+export type TechCategory = 'RADAR' | 'AVIATION' | 'ORDNANCE';
+
+export interface TechNode {
+  id: string;
+  name: string;
+  category: TechCategory;
+  description: string;
+  costFunds: number;
+  researchDays: number;
+  prereqId?: string;
+  isAltHistory?: boolean;
+  bonuses: {
+    recon?: number;
+    nightCombat?: number;
+    airAttack?: number;
+    aa?: number;
+    firepower?: number;
+    torpedo?: number;
+    unlockShipBlueprintIds?: string[];
+  };
+}
+
+export interface ActiveResearch {
+  techId: string;
+  progressDays: number;
+}
+
+export interface StrategicOperation {
+  id: string;
+  title: string;
+  targetBaseId: string;
+  type: 'CAPTURE' | 'DEFEND';
+  deadlineDay: number;
+  rewardFunds: number;
+  rewardPoliticalCapital: number;
+  status: 'ACTIVE' | 'COMPLETED' | 'FAILED';
+}
+
+export interface CouncilState {
+  isOpen: boolean;
+  quarter: number;
+  armyShare: number; // 30..70 (%)
+  navyShare: number; // 30..70 (%)
+  negotiationAttemptsLeft: number;
+  negotiationLog: string[];
+  proposedOperationTargetId: string | null;
+  budgetAllocated: boolean;
+  quarterlyPool: Resources;
+}
+
+export interface BattleShipSnapshot {
+  shipId: string;
+  name: string;
+  shipClass: ShipClass;
+  hp: number;
+  maxHp: number;
+  hpBefore: number;
+  planesBefore: number;
+  planesAfter: number;
+  sunk: boolean;
+  damageDealt: number;
+}
+
+export interface BattleLogEntry {
+  phase: BattlePhase;
+  text: string;
+  highlight?: 'IJN' | 'USN' | 'NEUTRAL' | 'CRITICAL';
+}
+
+export interface BattleState {
+  id: string;
+  locationName: string;
+  locationX: number;
+  locationY: number;
+  baseId: string | null; // if battle happens at a base
+  attackerFaction: Faction;
+  defenderFaction: Faction;
+  attackerFleetId: string;
+  defenderFleetId: string | null; // null if attacking undefended base
+  phase: BattlePhase;
+  stance: TacticalStance;
+  isNight: boolean;
+  weather: 'CLEAR' | 'CLOUDY' | 'SQUALL';
+  reconWinner: Faction | 'TIE';
+  attackerReconScore: number;
+  defenderReconScore: number;
+  attackerShips: BattleShipSnapshot[];
+  defenderShips: BattleShipSnapshot[];
+  baseDamageDealt: number;
+  garrisonDamageDealt: number;
+  baseCaptured: boolean;
+  logs: BattleLogEntry[];
+  animationSeed: number;
+}
+
+export interface TelegramMessage {
+  id: string;
+  day: number;
+  dateStr: string;
+  title: string;
+  body: string;
+  category: 'BATTLE' | 'LOGISTICS' | 'COUNCIL' | 'INTEL' | 'CONSTRUCTION';
+  read: boolean;
+}
+
+export interface ScenarioDefinition {
+  id: string;
+  title: string;
+  subtitle: string;
+  startDate: { year: number; month: number; day: number };
+  description: string;
+  isAltHistory: boolean;
+  difficultyLabel: string;
+}
+
+export interface FactionState {
+  faction: Faction;
+  resources: Resources;
+  politicalCapital: number; // 0..100
+  navyBudgetShare: number; // percentage 30..70
+  completedTechIds: string[];
+  activeResearch: ActiveResearch | null;
+  currentOperation: StrategicOperation | null;
+  victoryPoints: number;
+}
+
+export interface GameState {
+  screen: 'TITLE' | 'PLAYING';
+  scenarioId: string;
+  playerFaction: Faction;
+  dayCount: number; // 1, 2, 3...
+  startDate: { year: number; month: number; day: number };
+  speed: GameSpeed;
+  weatherGlobal: 'CALM' | 'MONSOON' | 'TYPHOON';
+  factions: Record<Faction, FactionState>;
+  bases: Record<string, Base>;
+  ships: Record<string, Ship>;
+  fleets: Record<string, Fleet>;
+  admirals: Record<string, Admiral>;
+  telegrams: TelegramMessage[];
+  council: CouncilState | null;
+  activeBattle: BattleState | null;
+  selectedBaseId: string | null;
+  selectedFleetId: string | null;
+  activePanel: 'NONE' | 'BASE' | 'FLEET' | 'SHIPYARD' | 'LOGISTICS' | 'TECH' | 'INTEL';
+  winner: Faction | null;
+}

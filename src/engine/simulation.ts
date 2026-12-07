@@ -1,0 +1,619 @@
+import { formatGameDate } from '../data/scenarios';
+import { createShipFromBlueprint, SHIP_BLUEPRINTS } from '../data/ships';
+import { TECH_TREE } from '../data/tech';
+import {
+  Base,
+  Faction,
+  Fleet,
+  GameState,
+  Ship,
+  TelegramMessage,
+} from '../types/game';
+import { initiateBattle } from './battle';
+import { createCouncilSession } from './council';
+import { findSeaRoute, getDistance } from './pathfinding';
+
+function pushTelegram(
+  list: TelegramMessage[],
+  day: number,
+  dateStr: string,
+  title: string,
+  body: string,
+  category: TelegramMessage['category']
+): TelegramMessage[] {
+  const msg: TelegramMessage = {
+    id: `tg_${day}_${list.length}_${Math.floor(Math.random() * 1000)}`,
+    day,
+    dateStr,
+    title,
+    body,
+    category,
+    read: false,
+  };
+  return [msg, ...list].slice(0, 60);
+}
+
+export function getFleetSpeed(fleet: Fleet, ships: Record<string, Ship>): number {
+  const active = fleet.shipIds
+    .map((id) => ships[id])
+    .filter((s) => s && s.status === 'ACTIVE');
+  if (active.length === 0) return 18;
+  let minSpeed = 40;
+  let anyOutOfFuel = false;
+  for (const s of active) {
+    if (s.speed < minSpeed) minSpeed = s.speed;
+    if (s.fuel <= 0) anyOutOfFuel = true;
+  }
+  return anyOutOfFuel ? Math.max(8, Math.round(minSpeed * 0.35)) : minSpeed;
+}
+
+export function getFleetCargoCapacity(
+  fleet: Fleet,
+  ships: Record<string, Ship>
+): number {
+  return fleet.shipIds
+    .map((id) => ships[id])
+    .filter((s) => s && s.status === 'ACTIVE')
+    .reduce((acc, s) => acc + s.cargoCapacity, 0);
+}
+
+/**
+ * Advances the entire Pacific Theater simulation by 1 day.
+ * Automatically pauses (speed = 0) on naval encounter, council meeting, or victory.
+ */
+export function advanceOneDay(prevState: GameState): GameState {
+  if (prevState.activeBattle || prevState.council || prevState.winner) {
+    return prevState;
+  }
+
+  const nextDay = prevState.dayCount + 1;
+  const dateStr = formatGameDate(prevState.startDate, nextDay);
+
+  // Clone mutable layers
+  const factions = {
+    IJN: {
+      ...prevState.factions.IJN,
+      resources: { ...prevState.factions.IJN.resources },
+      completedTechIds: [...prevState.factions.IJN.completedTechIds],
+      activeResearch: prevState.factions.IJN.activeResearch
+        ? { ...prevState.factions.IJN.activeResearch }
+        : null,
+      currentOperation: prevState.factions.IJN.currentOperation
+        ? { ...prevState.factions.IJN.currentOperation }
+        : null,
+    },
+    USN: {
+      ...prevState.factions.USN,
+      resources: { ...prevState.factions.USN.resources },
+      completedTechIds: [...prevState.factions.USN.completedTechIds],
+      activeResearch: prevState.factions.USN.activeResearch
+        ? { ...prevState.factions.USN.activeResearch }
+        : null,
+      currentOperation: prevState.factions.USN.currentOperation
+        ? { ...prevState.factions.USN.currentOperation }
+        : null,
+    },
+  };
+
+  const bases: Record<string, Base> = {};
+  for (const [k, b] of Object.entries(prevState.bases)) {
+    bases[k] = { ...b };
+  }
+
+  const ships: Record<string, Ship> = {};
+  for (const [k, s] of Object.entries(prevState.ships)) {
+    ships[k] = { ...s, airWing: { ...s.airWing } };
+  }
+
+  const fleets: Record<string, Fleet> = {};
+  for (const [k, f] of Object.entries(prevState.fleets)) {
+    fleets[k] = { ...f, shipIds: [...f.shipIds], route: [...f.route] };
+  }
+
+  let telegrams = [...prevState.telegrams];
+  let speed = prevState.speed;
+
+  // 1. Daily Resource Income & Base Local Production
+  for (const base of Object.values(bases)) {
+    const fState = factions[base.faction];
+    const share = fState.navyBudgetShare / 100;
+    fState.resources.funds += Math.round(base.dailyOutput.funds * share);
+    fState.resources.steel += Math.round(base.dailyOutput.steel * share);
+    fState.resources.oil += Math.round(base.dailyOutput.oil * share);
+    fState.resources.aluminum += Math.round(base.dailyOutput.aluminum * share);
+
+    // Local fuel/ammo trickle at HQ and Oil Hubs
+    if (base.isHQ || base.dailyOutput.oil >= 150) {
+      base.fuel = Math.min(base.maxFuel, base.fuel + Math.round(base.dailyOutput.oil * 2.2 + 80));
+    }
+    if (base.isHQ || base.portLevel >= 4) {
+      base.ammo = Math.min(base.maxAmmo, base.ammo + Math.round(base.dailyOutput.steel * 1.4 + 40));
+    }
+
+    // Slow garrison recovery at friendly ports
+    if (base.garrison < base.maxGarrison) {
+      base.garrison = Math.min(base.maxGarrison, base.garrison + 4);
+    }
+  }
+
+  // 2. Ship Building & Dockyard Repairs
+  for (const ship of Object.values(ships)) {
+    if (ship.status === 'BUILDING') {
+      ship.daysRemaining -= 1;
+      if (ship.daysRemaining <= 0) {
+        ship.status = 'ACTIVE';
+        ship.daysRemaining = 0;
+        const hq = ship.baseId ? bases[ship.baseId] : null;
+        if (ship.faction === prevState.playerFaction) {
+          telegrams = pushTelegram(
+            telegrams,
+            nextDay,
+            dateStr,
+            `新艦竣工：${ship.name}`,
+            `${ship.className}「${ship.name}」已於 ${hq?.name ?? '船塢'} 竣工服役，請至艦隊編組介面配屬作戰艦隊。`,
+            'CONSTRUCTION'
+          );
+        }
+      }
+    } else if (ship.status === 'REPAIRING') {
+      const base = ship.baseId ? bases[ship.baseId] : null;
+      const healPerDay = (base?.portLevel ?? 2) * 14;
+      ship.hp = Math.min(ship.maxHp, ship.hp + healPerDay);
+      ship.daysRemaining = Math.max(0, ship.daysRemaining - 1);
+      if (ship.hp >= ship.maxHp) {
+        ship.status = 'ACTIVE';
+        ship.daysRemaining = 0;
+        if (ship.faction === prevState.playerFaction) {
+          telegrams = pushTelegram(
+            telegrams,
+            nextDay,
+            dateStr,
+            `修理完畢：${ship.name}`,
+            `「${ship.name}」已在 ${base?.name ?? '船塢'} 完成大修並恢復滿狀態。`,
+            'CONSTRUCTION'
+          );
+        }
+      }
+    }
+  }
+
+  // 3. Tech Research Progress
+  for (const fac of ['IJN', 'USN'] as Faction[]) {
+    const fState = factions[fac];
+    if (fState.activeResearch) {
+      fState.activeResearch.progressDays += 1;
+      const node = TECH_TREE.find((t) => t.id === fState.activeResearch?.techId);
+      if (node && fState.activeResearch.progressDays >= node.researchDays) {
+        fState.completedTechIds.push(node.id);
+        fState.activeResearch = null;
+        if (fac === prevState.playerFaction) {
+          telegrams = pushTelegram(
+            telegrams,
+            nextDay,
+            dateStr,
+            `科技突破：${node.name}`,
+            `${node.description}`,
+            'CONSTRUCTION'
+          );
+        }
+      }
+    }
+  }
+
+  // 4. Fleet Movement, Fuel Consumption, Docked Refuel/Rearm, Supply Convoys
+  let pendingBattle: {
+    attackerFleetId: string;
+    defenderFleetId: string | null;
+    baseId: string | null;
+  } | null = null;
+
+  for (const fleet of Object.values(fleets)) {
+    // Skip empty fleets
+    if (fleet.shipIds.length === 0) continue;
+
+    if (fleet.baseId && fleet.route.length === 0) {
+      // Docked at friendly base: refuel, rearm, replenish air wing
+      const base = bases[fleet.baseId];
+      if (base && base.faction === fleet.faction) {
+        for (const sid of fleet.shipIds) {
+          const sh = ships[sid];
+          if (!sh || sh.status !== 'ACTIVE') continue;
+          const fuelNeed = sh.maxFuel - sh.fuel;
+          if (fuelNeed > 0 && base.fuel > 0) {
+            const transfer = Math.min(fuelNeed, 80, base.fuel);
+            sh.fuel += transfer;
+            base.fuel -= transfer;
+          }
+          const ammoNeed = sh.maxAmmo - sh.ammo;
+          if (ammoNeed > 0 && base.ammo > 0) {
+            const transfer = Math.min(ammoNeed, 60, base.ammo);
+            sh.ammo += transfer;
+            base.ammo -= transfer;
+          }
+          // Replenish aircraft using national aluminum
+          const currentPlanes =
+            sh.airWing.fighters + sh.airWing.diveBombers + sh.airWing.torpedoBombers;
+          if (currentPlanes < sh.airWing.maxCapacity && factions[fleet.faction].resources.aluminum >= 20) {
+            const add = Math.min(4, sh.airWing.maxCapacity - currentPlanes);
+            sh.airWing.fighters += Math.ceil(add * 0.4);
+            sh.airWing.diveBombers += Math.floor(add * 0.3);
+            sh.airWing.torpedoBombers += Math.max(
+              0,
+              add - Math.ceil(add * 0.4) - Math.floor(add * 0.3)
+            );
+            factions[fleet.faction].resources.aluminum -= add * 5;
+          }
+        }
+      }
+      continue;
+    }
+
+    // Open-ocean free navigation to (targetX, targetY)
+    if (fleet.targetX != null && fleet.targetY != null) {
+      fleet.baseId = null;
+      const speedKnots = getFleetSpeed(fleet, ships);
+      const stepPx = Math.max(16, speedKnots * 1.45);
+      const dist = getDistance(fleet.x, fleet.y, fleet.targetX, fleet.targetY);
+
+      for (const sid of fleet.shipIds) {
+        const sh = ships[sid];
+        if (!sh || sh.status !== 'ACTIVE') continue;
+        const burn = sh.shipClass === 'BB' || sh.shipClass === 'CV' ? 18 : 10;
+        sh.fuel = Math.max(0, sh.fuel - burn);
+      }
+
+      if (dist <= stepPx) {
+        fleet.x = fleet.targetX;
+        fleet.y = fleet.targetY;
+        fleet.targetX = null;
+        fleet.targetY = null;
+        fleet.mission = 'PATROL';
+        if (fleet.faction === prevState.playerFaction) {
+          telegrams = pushTelegram(
+            telegrams,
+            nextDay,
+            dateStr,
+            `公海就位：${fleet.name}`,
+            `${fleet.name} 已抵達指定太平洋海域並展開哨戒待命，將自動攔截接近的敵艦隊。`,
+            'LOGISTICS'
+          );
+        }
+      } else {
+        const ratio = stepPx / dist;
+        fleet.x += (fleet.targetX - fleet.x) * ratio;
+        fleet.y += (fleet.targetY - fleet.y) * ratio;
+      }
+      continue;
+    }
+
+    // Patrolling in open ocean: light fuel burn
+    if (!fleet.baseId && fleet.route.length === 0 && fleet.mission === 'PATROL') {
+      for (const sid of fleet.shipIds) {
+        const sh = ships[sid];
+        if (!sh || sh.status !== 'ACTIVE') continue;
+        const burn = sh.shipClass === 'BB' || sh.shipClass === 'CV' ? 6 : 4;
+        sh.fuel = Math.max(0, sh.fuel - burn);
+      }
+      continue;
+    }
+
+    // Moving along base-to-base route
+    if (fleet.route.length > 0) {
+      fleet.baseId = null;
+      const nextTargetId = fleet.route[0];
+      const nextBase = bases[nextTargetId];
+      if (!nextBase) {
+        fleet.route = [];
+        fleet.mission = 'IDLE';
+        continue;
+      }
+
+      const speedKnots = getFleetSpeed(fleet, ships);
+      const stepPx = Math.max(16, speedKnots * 1.45);
+      const dist = getDistance(fleet.x, fleet.y, nextBase.x, nextBase.y);
+
+      // Daily fuel consumption at sea
+      for (const sid of fleet.shipIds) {
+        const sh = ships[sid];
+        if (!sh || sh.status !== 'ACTIVE') continue;
+        const burn = sh.shipClass === 'BB' || sh.shipClass === 'CV' ? 18 : 10;
+        sh.fuel = Math.max(0, sh.fuel - burn);
+      }
+
+      if (dist <= stepPx) {
+        // Arrived at next waypoint
+        fleet.x = nextBase.x;
+        fleet.y = nextBase.y;
+        fleet.route.shift();
+
+        // Check if enemy base
+        if (nextBase.faction !== fleet.faction) {
+          // Find defending fleet docked at this base if any
+          const defFleet = Object.values(fleets).find(
+            (f) => f.faction !== fleet.faction && f.baseId === nextBase.id && f.shipIds.length > 0
+          );
+          if (!pendingBattle) {
+            pendingBattle = {
+              attackerFleetId: fleet.id,
+              defenderFleetId: defFleet ? defFleet.id : null,
+              baseId: nextBase.id,
+            };
+          }
+          fleet.route = [];
+          continue;
+        }
+
+        // Arrived at friendly base
+        if (fleet.route.length === 0) {
+          fleet.baseId = nextBase.id;
+          fleet.originBaseId = nextBase.id;
+          fleet.targetBaseId = null;
+
+          // Unload supply cargo if on SUPPLY mission
+          if (fleet.mission === 'SUPPLY' && (fleet.cargoFuel > 0 || fleet.cargoAmmo > 0)) {
+            const addedFuel = Math.min(nextBase.maxFuel - nextBase.fuel, fleet.cargoFuel);
+            const addedAmmo = Math.min(nextBase.maxAmmo - nextBase.ammo, fleet.cargoAmmo);
+            nextBase.fuel += addedFuel;
+            nextBase.ammo += addedAmmo;
+            fleet.cargoFuel = 0;
+            fleet.cargoAmmo = 0;
+
+            if (fleet.faction === prevState.playerFaction) {
+              telegrams = pushTelegram(
+                telegrams,
+                nextDay,
+                dateStr,
+                `運補抵達：${nextBase.name}`,
+                `${fleet.name} 安全抵達 ${nextBase.name}，卸載燃料 ${addedFuel}、彈藥 ${addedAmmo}。`,
+                'LOGISTICS'
+              );
+            }
+
+            // Handle auto-supply loop
+            if (fleet.autoSupplyLoop) {
+              const { fromBaseId, toBaseId } = fleet.autoSupplyLoop;
+              const returnTarget = nextBase.id === toBaseId ? fromBaseId : toBaseId;
+              if (bases[returnTarget]?.faction === fleet.faction) {
+                if (nextBase.id === fromBaseId) {
+                  // Reload cargo at source base
+                  const cap = getFleetCargoCapacity(fleet, ships);
+                  const takeFuel = Math.min(Math.round(cap * 0.65), Math.max(0, nextBase.fuel - 2000));
+                  const takeAmmo = Math.min(Math.round(cap * 0.35), Math.max(0, nextBase.ammo - 1500));
+                  nextBase.fuel -= takeFuel;
+                  nextBase.ammo -= takeAmmo;
+                  fleet.cargoFuel = takeFuel;
+                  fleet.cargoAmmo = takeAmmo;
+                }
+                fleet.route = findSeaRoute(bases, nextBase.id, returnTarget);
+                fleet.targetBaseId = returnTarget;
+                fleet.baseId = null;
+                continue;
+              }
+            }
+          }
+
+          fleet.mission = 'IDLE';
+        }
+      } else {
+        // Move along vector
+        const ratio = stepPx / dist;
+        fleet.x += (nextBase.x - fleet.x) * ratio;
+        fleet.y += (nextBase.y - fleet.y) * ratio;
+      }
+    }
+  }
+
+  // 5. Open-Sea Encounter Detection
+  if (!pendingBattle) {
+    const ijnAtSea = Object.values(fleets).filter((f) => f.faction === 'IJN' && !f.baseId && f.shipIds.length > 0);
+    const usnAtSea = Object.values(fleets).filter((f) => f.faction === 'USN' && !f.baseId && f.shipIds.length > 0);
+    outer: for (const jf of ijnAtSea) {
+      for (const uf of usnAtSea) {
+        const interceptRadius =
+          jf.mission === 'PATROL' || uf.mission === 'PATROL' ? 68 : 42;
+        if (getDistance(jf.x, jf.y, uf.x, uf.y) < interceptRadius) {
+          pendingBattle = {
+            attackerFleetId: prevState.playerFaction === 'IJN' ? jf.id : uf.id,
+            defenderFleetId: prevState.playerFaction === 'IJN' ? uf.id : jf.id,
+            baseId: null,
+          };
+          break outer;
+        }
+      }
+    }
+  }
+
+  // 6. Strategic Operation Completion / Deadline Check
+  for (const fac of ['IJN', 'USN'] as Faction[]) {
+    const op = factions[fac].currentOperation;
+    if (op && op.status === 'ACTIVE') {
+      const target = bases[op.targetBaseId];
+      if (target && target.faction === fac) {
+        op.status = 'COMPLETED';
+        factions[fac].resources.funds += op.rewardFunds;
+        factions[fac].politicalCapital = Math.min(
+          100,
+          factions[fac].politicalCapital + op.rewardPoliticalCapital
+        );
+        if (fac === prevState.playerFaction) {
+          telegrams = pushTelegram(
+            telegrams,
+            nextDay,
+            dateStr,
+            `戰略目標達成：${op.title}！`,
+            `作戰大獲全勝！大本營嘉獎資金 +${op.rewardFunds}、政治威望 +${op.rewardPoliticalCapital}。`,
+            'COUNCIL'
+          );
+        }
+      } else if (nextDay >= op.deadlineDay) {
+        op.status = 'FAILED';
+        factions[fac].politicalCapital = Math.max(0, factions[fac].politicalCapital - 15);
+        if (fac === prevState.playerFaction) {
+          telegrams = pushTelegram(
+            telegrams,
+            nextDay,
+            dateStr,
+            `作戰目標逾期未達成：${op.title}`,
+            `未能於期限內達成目標，政治威望 -15。請在下季會議中重整態勢。`,
+            'COUNCIL'
+          );
+        }
+      }
+    }
+  }
+
+  // 7. Recompute Victory Points
+  for (const fac of ['IJN', 'USN'] as Faction[]) {
+    factions[fac].victoryPoints = Object.values(bases)
+      .filter((b) => b.faction === fac)
+      .reduce((acc, b) => acc + b.strategicValue, 0);
+  }
+
+  // Build intermediate state
+  let nextState: GameState = {
+    ...prevState,
+    dayCount: nextDay,
+    speed,
+    factions,
+    bases,
+    ships,
+    fleets,
+    telegrams,
+  };
+
+  // 8. Run Strategic AI every 6 days
+  if (nextDay % 6 === 0) {
+    nextState = runStrategicAI(nextState);
+  }
+
+  // 9. Trigger Battle if detected
+  if (pendingBattle) {
+    const battle = initiateBattle(
+      nextState,
+      pendingBattle.attackerFleetId,
+      pendingBattle.defenderFleetId,
+      pendingBattle.baseId
+    );
+    nextState = {
+      ...nextState,
+      speed: 0,
+      activeBattle: battle,
+    };
+    return nextState;
+  }
+
+  // 10. Quarterly Council Meeting (Day 91, 181, 271...)
+  if (nextDay > 1 && (nextDay - 1) % 90 === 0) {
+    nextState = {
+      ...nextState,
+      speed: 0,
+      council: createCouncilSession(nextState),
+    };
+  }
+
+  return nextState;
+}
+
+/**
+ * Simple but proactive Strategic AI for the non-player faction.
+ */
+function runStrategicAI(state: GameState): GameState {
+  const aiFaction: Faction = state.playerFaction === 'IJN' ? 'USN' : 'IJN';
+  const fState = state.factions[aiFaction];
+  const bases = state.bases;
+  const fleets = { ...state.fleets };
+  const ships = { ...state.ships };
+  const factions = { ...state.factions };
+
+  // A. Start research if idle and affordable
+  if (!fState.activeResearch) {
+    const availableTech = TECH_TREE.find(
+      (t) =>
+        !fState.completedTechIds.includes(t.id) &&
+        (!t.prereqId || fState.completedTechIds.includes(t.prereqId)) &&
+        fState.resources.funds >= t.costFunds
+    );
+    if (availableTech) {
+      factions[aiFaction] = {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - availableTech.costFunds,
+        },
+        activeResearch: { techId: availableTech.id, progressDays: 0 },
+      };
+    }
+  }
+
+  // B. Build a destroyer or cruiser if wealthy and fewer than 28 ships
+  const aiShips = Object.values(ships).filter(
+    (s) => s.faction === aiFaction && s.status !== 'SUNK'
+  );
+  if (aiShips.length < 28 && fState.resources.funds > 3500 && fState.resources.steel > 2500) {
+    const bpId = aiFaction === 'IJN' ? 'ijn_takao' : 'usn_baltimore';
+    const bp = SHIP_BLUEPRINTS.find((b) => b.id === bpId);
+    if (bp) {
+      const hqId = aiFaction === 'IJN' ? 'kure' : 'san_francisco';
+      const newShip = createShipFromBlueprint(
+        bp.id,
+        `${bp.className}-${state.dayCount}號艦`,
+        {
+          baseId: hqId,
+          status: 'BUILDING',
+          daysRemaining: bp.buildDays,
+        }
+      );
+      ships[newShip.id] = newShip;
+      factions[aiFaction] = {
+        ...factions[aiFaction],
+        resources: {
+          funds: factions[aiFaction].resources.funds - bp.buildCost.funds,
+          steel: factions[aiFaction].resources.steel - bp.buildCost.steel,
+          oil: factions[aiFaction].resources.oil - bp.buildCost.oil,
+          aluminum: factions[aiFaction].resources.aluminum - bp.buildCost.aluminum,
+        },
+      };
+    }
+  }
+
+  // C. Dispatch an idle combat fleet toward an enemy frontline base occasionally
+  const idleCombatFleets = Object.values(fleets).filter(
+    (f) =>
+      f.faction === aiFaction &&
+      f.mission === 'IDLE' &&
+      f.baseId !== null &&
+      f.shipIds.length >= 3 &&
+      !f.shipIds.every((id) => ships[id]?.shipClass === 'AO')
+  );
+
+  if (idleCombatFleets.length > 0 && state.dayCount % 18 === 0) {
+    const striker = idleCombatFleets[0];
+    const originId = striker.baseId!;
+    // Find closest enemy base
+    const enemyBases = Object.values(bases).filter((b) => b.faction !== aiFaction);
+    enemyBases.sort(
+      (a, b) =>
+        getDistance(bases[originId].x, bases[originId].y, a.x, a.y) -
+        getDistance(bases[originId].x, bases[originId].y, b.x, b.y)
+    );
+    const target = enemyBases[0];
+    if (target) {
+      const route = findSeaRoute(bases, originId, target.id);
+      fleets[striker.id] = {
+        ...striker,
+        mission: 'INVADE',
+        baseId: null,
+        originBaseId: originId,
+        targetBaseId: target.id,
+        route,
+      };
+    }
+  }
+
+  return {
+    ...state,
+    factions,
+    ships,
+    fleets,
+  };
+}
