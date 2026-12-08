@@ -1,4 +1,11 @@
 import { create } from 'zustand';
+import i18n from '../i18n';
+import {
+  getBaseName,
+  getBlueprintClassName,
+  getFleetName,
+  getMissionLabel,
+} from '../i18n/helpers';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../data/landmasses';
 import { createInitialGameState, formatGameDate } from '../data/scenarios';
 import { createShipFromBlueprint, getBlueprint } from '../data/ships';
@@ -154,20 +161,17 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     };
 
     const dateStr = formatGameDate(state.startDate, state.dayCount);
+    const fleetName = getFleetName(fleet);
     const telegram = {
       id: `tg_cmd_${Date.now()}`,
       day: state.dayCount,
       dateStr,
-      title: `出擊命令：${fleet.name}`,
-      body: `${fleet.name} 奉命執行「${
-        mission === 'SUPPLY'
-          ? '物資運補'
-          : mission === 'INVADE'
-          ? '強行登陸'
-          : mission === 'BOMBARD'
-          ? '砲擊基地'
-          : '航行移動'
-      }」，目標：${targetBase.name}。`,
+      title: i18n.t('telegrams.dispatchTitle', { fleet: fleetName }),
+      body: i18n.t('telegrams.dispatchBody', {
+        fleet: fleetName,
+        mission: getMissionLabel(mission, true),
+        base: getBaseName(targetBase),
+      }),
       category: 'LOGISTICS' as const,
       read: true,
     };
@@ -199,12 +203,17 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     };
 
     const dateStr = formatGameDate(state.startDate, state.dayCount);
+    const fleetName = getFleetName(fleet);
     const telegram = {
       id: `tg_sea_${Date.now()}`,
       day: state.dayCount,
       dateStr,
-      title: `公海哨戒出擊：${fleet.name}`,
-      body: `${fleet.name} 奉命直航太平洋公海座標 (${clampedX}, ${clampedY}) 展開海域哨戒與伏擊。`,
+      title: i18n.t('telegrams.seaPatrolTitle', { fleet: fleetName }),
+      body: i18n.t('telegrams.seaPatrolBody', {
+        fleet: fleetName,
+        x: clampedX,
+        y: clampedY,
+      }),
       category: 'LOGISTICS' as const,
       read: true,
     };
@@ -254,7 +263,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const id = `fleet_${state.playerFaction.toLowerCase()}_${Date.now()}`;
     const newFleet = {
       id,
-      name: name.trim() || `新編艦隊`,
+      name: name.trim() || i18n.t('telegrams.newFleetDefault'),
       faction: state.playerFaction,
       admiralId: null,
       shipIds: [],
@@ -352,7 +361,8 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
     const newShip = createShipFromBlueprint(
       bp.id,
-      customName.trim() || `${bp.className}新艦`,
+      customName.trim() ||
+        i18n.t('panels.shipyard.defaultNewShipName', { className: getBlueprintClassName(bp) }),
       {
         baseId,
         status: 'BUILDING',

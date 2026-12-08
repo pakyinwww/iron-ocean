@@ -1,4 +1,11 @@
 import { TECH_TREE } from '../data/tech';
+import i18n from '../i18n';
+import {
+  getBaseName,
+  getFleetName,
+  getShipNameByString,
+  getWeatherLabel,
+} from '../i18n/helpers';
 import {
   Admiral,
   ALL_FACTIONS,
@@ -131,23 +138,48 @@ export function initiateBattle(
   const weather: BattleState['weather'] =
     weatherRoll < 6 ? 'CLEAR' : weatherRoll < 9 ? 'CLOUDY' : 'SQUALL';
 
-  const locationName = base ? `${base.name}近海` : '太平洋公海';
+  const locationName = base
+    ? i18n.t('battle.locationNearBase', { base: getBaseName(base) })
+    : i18n.t('battle.locationOpenSea');
+
+  const weatherLabel = getWeatherLabel(weather);
+  const atkFleetName = getFleetName(atkFleet);
 
   const logs: BattleLogEntry[] = [
     {
       phase: 'RECON',
-      text: `【遭遇警報】${atkFleet.name} 於 ${locationName} 接觸敵軍${
-        defFleet ? `「${defFleet.name}」` : `「${base?.name}守備基地」`
-      }！天候：${weather === 'CLEAR' ? '晴朗' : weather === 'CLOUDY' ? '多雲' : '暴風雨'}。`,
+      text: defFleet
+        ? i18n.t('battle.logs.encounterFleet', {
+            atkFleet: atkFleetName,
+            location: locationName,
+            defFleet: getFleetName(defFleet),
+            weather: weatherLabel,
+          })
+        : i18n.t('battle.logs.encounterBase', {
+            atkFleet: atkFleetName,
+            location: locationName,
+            base: base ? getBaseName(base) : '',
+            weather: weatherLabel,
+          }),
       highlight: 'NEUTRAL',
     },
     {
       phase: 'RECON',
-      text: `索敵評分：${attackerFaction} ${atkRecon} vs ${defenderFaction} ${defRecon} — ${
+      text:
         reconWinner === 'TIE'
-          ? '雙方同時發現對方，進入遭遇戰！'
-          : `${reconWinner} 搶先捕捉敵影，獲得先制奇襲加成！`
-      }`,
+          ? i18n.t('battle.logs.reconTie', {
+              atkFaction: attackerFaction,
+              atkScore: atkRecon,
+              defFaction: defenderFaction,
+              defScore: defRecon,
+            })
+          : i18n.t('battle.logs.reconWin', {
+              atkFaction: attackerFaction,
+              atkScore: atkRecon,
+              defFaction: defenderFaction,
+              defScore: defRecon,
+              winner: reconWinner,
+            }),
       highlight: reconWinner === 'TIE' ? 'NEUTRAL' : reconWinner,
     },
   ];
@@ -261,7 +293,7 @@ export function advanceBattlePhase(
     if (next.weather === 'SQUALL') {
       next.logs.push({
         phase: 'AIR',
-        text: '暴風雨籠罩海域，雙方航母甲板無法安全起降，航空戰取消！',
+        text: i18n.t('battle.logs.airSquall'),
         highlight: 'NEUTRAL',
       });
       return next;
@@ -314,7 +346,7 @@ export function advanceBattlePhase(
     if (atkAir.bombers === 0 && defAir.bombers === 0) {
       next.logs.push({
         phase: 'AIR',
-        text: '雙方均無可出擊的艦載攻擊機，直接進入水面艦隊接戰態勢。',
+        text: i18n.t('battle.logs.airNone'),
         highlight: 'NEUTRAL',
       });
       return next;
@@ -345,23 +377,34 @@ export function advanceBattlePhase(
           rng
         );
         const totalDmg = hits.reduce((a, b) => a + b.dmg, 0);
-        const sunkList = hits.filter((h) => h.sunk).map((h) => h.targetName);
+        const sunkList = hits.filter((h) => h.sunk).map((h) => getShipNameByString(h.targetName));
+        const sunkPart =
+          sunkList.length > 0
+            ? i18n.t('battle.logs.sunkSuffix', {
+                ships: sunkList.join(i18n.t('battle.logs.listSep')),
+              })
+            : '';
         next.logs.push({
           phase: 'AIR',
-          text: `${next.attackerFaction} 航空攻擊波突破防空火網，對敵艦隊造成 ${totalDmg} 點空襲損傷！${
-            sunkList.length > 0 ? ` 擊沉：${sunkList.join('、')}！` : ''
-          }`,
+          text: i18n.t('battle.logs.airAtkShips', {
+            faction: next.attackerFaction,
+            dmg: totalDmg,
+            sunkPart,
+          }),
           highlight: sunkList.length > 0 ? 'CRITICAL' : next.attackerFaction,
         });
       } else if (base) {
         const baseDmg = Math.round(effectivePower * 0.55);
-        next.garrisonDamageDealt += Math.round(baseDmg * 0.45);
+        const garrisonDmg = Math.round(baseDmg * 0.45);
+        next.garrisonDamageDealt += garrisonDmg;
         next.baseDamageDealt += baseDmg;
         next.logs.push({
           phase: 'AIR',
-          text: `${next.attackerFaction} 艦載機群猛烈轟炸 ${base.name} 機場與港口，削弱守軍 ${Math.round(
-            baseDmg * 0.45
-          )} 戰力！`,
+          text: i18n.t('battle.logs.airAtkBase', {
+            faction: next.attackerFaction,
+            base: getBaseName(base),
+            garrisonDmg,
+          }),
           highlight: next.attackerFaction,
         });
       }
@@ -390,12 +433,20 @@ export function advanceBattlePhase(
         rng
       );
       const totalDmg = hits.reduce((a, b) => a + b.dmg, 0);
-      const sunkList = hits.filter((h) => h.sunk).map((h) => h.targetName);
+      const sunkList = hits.filter((h) => h.sunk).map((h) => getShipNameByString(h.targetName));
+      const sunkPart =
+        sunkList.length > 0
+          ? i18n.t('battle.logs.sunkSuffix', {
+              ships: sunkList.join(i18n.t('battle.logs.listSep')),
+            })
+          : '';
       next.logs.push({
         phase: 'AIR',
-        text: `${next.defenderFaction} 航空隊展開反擊波次，對進攻艦隊造成 ${totalDmg} 點空襲損傷！${
-          sunkList.length > 0 ? ` 擊沉：${sunkList.join('、')}！` : ''
-        }`,
+        text: i18n.t('battle.logs.airDefShips', {
+          faction: next.defenderFaction,
+          dmg: totalDmg,
+          sunkPart,
+        }),
         highlight: sunkList.length > 0 ? 'CRITICAL' : next.defenderFaction,
       });
     }
@@ -411,7 +462,7 @@ export function advanceBattlePhase(
     if (stance === 'RETREAT') {
       next.logs.push({
         phase: 'SURFACE',
-        text: '我方下令施放煙幕全速脫離戰場！僅遭受零星遠距砲火追擊。',
+        text: i18n.t('battle.logs.retreat'),
         highlight: 'NEUTRAL',
       });
       next.phase = 'RESULT';
@@ -421,7 +472,7 @@ export function advanceBattlePhase(
     if (stance === 'CARRIER_STANDOFF') {
       next.logs.push({
         phase: 'SURFACE',
-        text: '【遠距空襲戰術】機動部隊刻意拉開砲戰距離，改以第二波次航空兵力進行超視距打擊！',
+        text: i18n.t('battle.logs.standoffStart'),
         highlight: 'NEUTRAL',
       });
       const atkAirPower = next.attackerShips
@@ -439,7 +490,7 @@ export function advanceBattlePhase(
         const totalDmg = hits.reduce((a, b) => a + b.dmg, 0);
         next.logs.push({
           phase: 'SURFACE',
-          text: `遠距第二波空襲命中敵艦隊，追加 ${totalDmg} 點傷害，我方主力成功避開敵戰艦主砲射程。`,
+          text: i18n.t('battle.logs.standoffHit', { dmg: totalDmg }),
           highlight: next.attackerFaction,
         });
       }
@@ -480,13 +531,13 @@ export function advanceBattlePhase(
     if (next.isNight) {
       next.logs.push({
         phase: 'SURFACE',
-        text: '【夜戰突擊】艦隊關閉燈火切入近距離，巡洋艦與驅逐艦齊射魚雷展開決死夜戰！',
+        text: i18n.t('battle.logs.nightStart'),
         highlight: 'CRITICAL',
       });
     } else {
       next.logs.push({
         phase: 'SURFACE',
-        text: '【艦隊決戰】雙方戰列展開 T 字陣勢，大口徑主砲齊射震天動地！',
+        text: i18n.t('battle.logs.dayStart'),
         highlight: 'NEUTRAL',
       });
     }
@@ -511,12 +562,20 @@ export function advanceBattlePhase(
       );
       const allHits = [...gunHits, ...torpHits];
       const totalDmg = allHits.reduce((a, b) => a + b.dmg, 0);
-      const sunkList = allHits.filter((h) => h.sunk).map((h) => h.targetName);
+      const sunkList = allHits.filter((h) => h.sunk).map((h) => getShipNameByString(h.targetName));
+      const sunkPart =
+        sunkList.length > 0
+          ? i18n.t('battle.logs.sunkEnemySuffix', {
+              ships: sunkList.join(i18n.t('battle.logs.listSep')),
+            })
+          : '';
       next.logs.push({
         phase: 'SURFACE',
-        text: `${next.attackerFaction} 水面砲雷擊共造成 ${totalDmg} 點重創！${
-          sunkList.length > 0 ? ` 敵艦沉沒：${sunkList.join('、')}！` : ''
-        }`,
+        text: i18n.t('battle.logs.surfaceAtk', {
+          faction: next.attackerFaction,
+          dmg: totalDmg,
+          sunkPart,
+        }),
         highlight: sunkList.length > 0 ? 'CRITICAL' : next.attackerFaction,
       });
     }
@@ -541,12 +600,20 @@ export function advanceBattlePhase(
       );
       const allHits = [...gunHits, ...torpHits];
       const totalDmg = allHits.reduce((a, b) => a + b.dmg, 0);
-      const sunkList = allHits.filter((h) => h.sunk).map((h) => h.targetName);
+      const sunkList = allHits.filter((h) => h.sunk).map((h) => getShipNameByString(h.targetName));
+      const sunkPart =
+        sunkList.length > 0
+          ? i18n.t('battle.logs.sunkShortSuffix', {
+              ships: sunkList.join(i18n.t('battle.logs.listSep')),
+            })
+          : '';
       next.logs.push({
         phase: 'SURFACE',
-        text: `${next.defenderFaction} 反擊砲火與魚雷造成 ${totalDmg} 點損傷！${
-          sunkList.length > 0 ? ` 沉沒：${sunkList.join('、')}！` : ''
-        }`,
+        text: i18n.t('battle.logs.surfaceDef', {
+          faction: next.defenderFaction,
+          dmg: totalDmg,
+          sunkPart,
+        }),
         highlight: sunkList.length > 0 ? 'CRITICAL' : next.defenderFaction,
       });
     }
@@ -577,9 +644,15 @@ export function advanceBattlePhase(
 
         next.logs.push({
           phase: 'SURFACE',
-          text: `${atkFleet.name} 對 ${base.name} 發動${
-            atkFleet.mission === 'INVADE' ? '強行登陸與艦砲支援' : '岸轟砲擊'
-          }，消滅守軍 ${garrisonDmg} 人（要塞岸砲反擊造成 ${shoreDmg} 點損傷）。`,
+          text: i18n.t(
+            atkFleet.mission === 'INVADE' ? 'battle.logs.shoreInvade' : 'battle.logs.shoreBombard',
+            {
+              fleet: getFleetName(atkFleet),
+              base: getBaseName(base),
+              garrisonDmg,
+              shoreDmg,
+            }
+          ),
           highlight: next.attackerFaction,
         });
 
@@ -591,7 +664,10 @@ export function advanceBattlePhase(
           next.baseCaptured = true;
           next.logs.push({
             phase: 'SURFACE',
-            text: `【要塞陷落】${base.name} 守軍全滅，${next.attackerFaction} 登陸部隊升起軍旗成功佔領基地！`,
+            text: i18n.t('battle.logs.baseCaptured', {
+              base: getBaseName(base),
+              faction: next.attackerFaction,
+            }),
             highlight: 'CRITICAL',
           });
         }
@@ -608,7 +684,12 @@ export function advanceBattlePhase(
     const defSunk = next.defenderShips.filter((s) => s.sunk).length;
     next.logs.push({
       phase: 'RESULT',
-      text: `【海戰終結】戰果統計：${next.attackerFaction} 損失 ${atkSunk} 艘艦艇；${next.defenderFaction} 損失 ${defSunk} 艘艦艇。雙方艦隊收攏編隊脫離戰場。`,
+      text: i18n.t('battle.logs.resultSummary', {
+        atkFaction: next.attackerFaction,
+        atkSunk,
+        defFaction: next.defenderFaction,
+        defSunk,
+      }),
       highlight: 'NEUTRAL',
     });
     return next;

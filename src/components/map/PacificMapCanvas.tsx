@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Compass, Crosshair, Globe, Minus, Plus, RotateCcw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { isPointOnLand, LANDMASSES, WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
+import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { Base, FACTION_META, Fleet, isHostile } from '../../types/game';
 
@@ -8,6 +10,7 @@ const MAP_W = WORLD_MAP_W;
 const MAP_H = WORLD_MAP_H;
 
 export const PacificMapCanvas: React.FC = () => {
+  const { t, i18n } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -119,16 +122,16 @@ export const PacificMapCanvas: React.FC = () => {
     ctx.stroke();
     ctx.fillStyle = 'rgba(214, 186, 128, 0.45)';
     ctx.font = '12px "JetBrains Mono", monospace';
-    ctx.fillText('EQUATOR 0°', 1720, 616);
+    ctx.fillText(t('map.equator'), 1720, 616);
 
     // Ocean Name Watermarks
     ctx.fillStyle = 'rgba(217, 188, 122, 0.28)';
     ctx.font = 'bold 26px "Noto Serif TC", serif';
     ctx.textAlign = 'center';
-    ctx.fillText('PACIFIC OCEAN・太平洋', 1860, 665);
-    ctx.fillText('INDIAN OCEAN・印度洋', 790, 790);
-    ctx.fillText('ATLANTIC OCEAN・大西洋', 95, 760);
-    ctx.fillText('ATLANTIC OCEAN・大西洋', 2710, 480);
+    ctx.fillText(t('map.oceans.pacific'), 1860, 665);
+    ctx.fillText(t('map.oceans.indian'), 790, 790);
+    ctx.fillText(t('map.oceans.atlantic'), 95, 760);
+    ctx.fillText(t('map.oceans.atlantic'), 2710, 480);
     ctx.restore();
 
     // Decorative Compass Rose in South Pacific
@@ -330,8 +333,9 @@ export const PacificMapCanvas: React.FC = () => {
       }
 
       // Base label plate
+      const baseLabel = getBaseName(base);
       ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
-      const labelW = ctx.measureText(base.name).width + 12;
+      const labelW = ctx.measureText(baseLabel).width + 12;
       ctx.fillStyle = 'rgba(13, 27, 42, 0.82)';
       ctx.fillRect(base.x - labelW / 2, base.y + radius + 4, labelW, 18);
       ctx.strokeStyle = 'rgba(197, 160, 89, 0.65)';
@@ -341,7 +345,7 @@ export const PacificMapCanvas: React.FC = () => {
       ctx.fillStyle = '#f6ecd6';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(base.name, base.x, base.y + radius + 13);
+      ctx.fillText(baseLabel, base.x, base.y + radius + 13);
 
       // Tiny fuel bar under friendly bases
       if (base.faction === playerFaction) {
@@ -408,14 +412,25 @@ export const PacificMapCanvas: React.FC = () => {
       if (fleet.mission === 'SUPPLY') {
         ctx.fillStyle = '#f1c40f';
         ctx.font = 'bold 9px sans-serif';
-        ctx.fillText('補', 0, -11);
+        ctx.fillText(t('map.supplyTag'), 0, -11);
       }
 
       ctx.restore();
     }
 
     ctx.restore();
-  }, [bases, fleets, ships, camera, selectedBaseId, selectedFleetId, playerFaction, factions]);
+  }, [
+    bases,
+    fleets,
+    ships,
+    camera,
+    selectedBaseId,
+    selectedFleetId,
+    playerFaction,
+    factions,
+    i18n.language,
+    t,
+  ]);
 
   // Hit-testing helper
   const findHit = (clientX: number, clientY: number): { base?: Base; fleet?: Fleet } => {
@@ -482,15 +497,28 @@ export const PacificMapCanvas: React.FC = () => {
       setHoveredInfo({
         x: e.clientX - rect.left + 14,
         y: e.clientY - rect.top - 10,
-        title: `${hit.fleet.name} (${hit.fleet.faction})`,
-        subtitle: `艦艇 ${hit.fleet.shipIds.length} 艘・任務：${hit.fleet.mission}`,
+        title: `${getFleetName(hit.fleet)} (${hit.fleet.faction})`,
+        subtitle: t('map.hoverFleetSubtitle', {
+          count: hit.fleet.shipIds.length,
+          mission: getMissionLabel(hit.fleet.mission),
+        }),
       });
     } else if (hit.base) {
+      const locBaseName = getBaseName(hit.base);
+      const title =
+        locBaseName === hit.base.englishName
+          ? locBaseName
+          : `${locBaseName} (${hit.base.englishName})`;
       setHoveredInfo({
         x: e.clientX - rect.left + 14,
         y: e.clientY - rect.top - 10,
-        title: `${hit.base.name} (${hit.base.englishName})`,
-        subtitle: `${hit.base.faction} 據點・燃料 ${hit.base.fuel}・彈藥 ${hit.base.ammo}・守軍 ${hit.base.garrison}`,
+        title,
+        subtitle: t('map.hoverBaseSubtitle', {
+          faction: hit.base.faction,
+          fuel: hit.base.fuel,
+          ammo: hit.base.ammo,
+          garrison: hit.base.garrison,
+        }),
       });
     } else {
       setHoveredInfo(null);
@@ -609,21 +637,21 @@ export const PacificMapCanvas: React.FC = () => {
         <button
           onClick={() => setCamera((c) => ({ ...c, zoom: Math.min(2.0, c.zoom * 1.15) }))}
           className="rounded p-1.5 hover:bg-white/10"
-          title="放大海圖"
+          title={t('map.zoomIn')}
         >
           <Plus className="h-4 w-4" />
         </button>
         <button
           onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.3, c.zoom * 0.85) }))}
           className="rounded p-1.5 hover:bg-white/10"
-          title="縮小海圖"
+          title={t('map.zoomOut')}
         >
           <Minus className="h-4 w-4" />
         </button>
         <button
           onClick={resetCamera}
           className="rounded p-1.5 hover:bg-white/10"
-          title="全球全景"
+          title={t('map.resetCamera')}
         >
           <RotateCcw className="h-4 w-4" />
         </button>
@@ -634,25 +662,25 @@ export const PacificMapCanvas: React.FC = () => {
             onClick={() => jumpToRegion(320, 340, 0.85)}
             className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
           >
-            歐非大西洋
+            {t('map.regions.europeAtlantic')}
           </button>
           <button
             onClick={() => jumpToRegion(860, 620, 0.85)}
             className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
           >
-            印度洋
+            {t('map.regions.indianOcean')}
           </button>
           <button
             onClick={() => jumpToRegion(1620, 520, 0.78)}
             className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
           >
-            太平洋
+            {t('map.regions.pacific')}
           </button>
           <button
             onClick={() => jumpToRegion(2420, 460, 0.82)}
             className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] hover:bg-white/20"
           >
-            美洲運河
+            {t('map.regions.americasCanal')}
           </button>
         </div>
         <div className="mx-1 h-4 w-px bg-[#c5a059]/40" />
@@ -663,10 +691,10 @@ export const PacificMapCanvas: React.FC = () => {
               ? 'bg-[#5ef2d6] text-[#0d1b2a]'
               : 'bg-white/10 text-[#f3e6c8] hover:bg-white/20'
           }`}
-          title="開啟後左鍵點擊任意海面即可派遣已選艦隊前往該海域哨戒"
+          title={t('map.waypointTitle')}
         >
           <Crosshair className="h-3.5 w-3.5" />
-          {waypointMode ? '點擊海面...' : '海面航點'}
+          {waypointMode ? t('map.waypointActive') : t('map.waypointIdle')}
         </button>
         <div className="mx-1 h-4 w-px bg-[#c5a059]/40" />
         <div className="hidden items-center gap-2 px-1 text-[10px] xl:flex">

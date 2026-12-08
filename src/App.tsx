@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Trophy } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { BattleModal } from './components/battle/BattleModal';
 import { CouncilModal } from './components/council/CouncilModal';
 import { LeftSidebar } from './components/hud/LeftSidebar';
@@ -10,6 +11,7 @@ import { TitleScreen } from './components/title/TitleScreen';
 import { useGameStore } from './store/gameStore';
 
 export const App: React.FC = () => {
+  const { t } = useTranslation();
   const screen = useGameStore((s) => s.screen);
   const speed = useGameStore((s) => s.speed);
   const tickDay = useGameStore((s) => s.tickDay);
@@ -54,16 +56,14 @@ export const App: React.FC = () => {
               className="text-2xl font-black text-[#102136]"
               style={{ fontFamily: 'var(--font-serif)' }}
             >
-              {winner === 'AXIS' ? '軸心國海軍 制霸四大洋！' : '同盟國海軍 贏得全球最終勝利！'}
+              {winner === 'AXIS' ? t('app.victoryAxis') : t('app.victoryAllies')}
             </h2>
-            <p className="mt-2 text-xs text-[#453a2c]">
-              敵對陣營所有最高海軍總部皆已陷落，全球制海權塵埃落定。
-            </p>
+            <p className="mt-2 text-xs text-[#453a2c]">{t('app.victoryDesc')}</p>
             <button
               onClick={returnToTitle}
               className="brass-btn mt-5 rounded px-6 py-2.5 text-sm"
             >
-              返回主選單
+              {t('app.returnToTitle')}
             </button>
           </div>
         </div>

@@ -8,10 +8,13 @@ import {
   Ship,
   Wrench,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { GameState } from '../../types/game';
 
 export const LeftSidebar: React.FC = () => {
+  const { t } = useTranslation();
   const activePanel = useGameStore((s) => s.activePanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const playerFaction = useGameStore((s) => s.playerFaction);
@@ -31,11 +34,11 @@ export const LeftSidebar: React.FC = () => {
     icon: React.FC<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: 'FLEET', label: '艦隊司令', icon: Anchor },
-    { id: 'SHIPYARD', label: '造艦船塢', icon: Wrench },
-    { id: 'LOGISTICS', label: '軍需補給', icon: Package },
-    { id: 'TECH', label: '科技研發', icon: FlaskConical },
-    { id: 'INTEL', label: '電報情報', icon: Radio, badge: unreadCount },
+    { id: 'FLEET', label: t('hud.nav.FLEET'), icon: Anchor },
+    { id: 'SHIPYARD', label: t('hud.nav.SHIPYARD'), icon: Wrench },
+    { id: 'LOGISTICS', label: t('hud.nav.LOGISTICS'), icon: Package },
+    { id: 'TECH', label: t('hud.nav.TECH'), icon: FlaskConical },
+    { id: 'INTEL', label: t('hud.nav.INTEL'), icon: Radio, badge: unreadCount },
   ];
 
   return (
@@ -43,7 +46,7 @@ export const LeftSidebar: React.FC = () => {
       {/* Command Navigation */}
       <div className="border-b border-[#c5a059]/30 p-2.5">
         <div className="mb-2 px-1 text-[10px] font-bold tracking-[0.2em] text-[#c5a059] uppercase">
-          海軍軍令部
+          {t('hud.navalHighCommand')}
         </div>
         <div className="space-y-1">
           {navItems.map((item) => {
@@ -78,13 +81,7 @@ export const LeftSidebar: React.FC = () => {
           className="brass-btn mt-2.5 flex w-full items-center justify-center gap-1.5 rounded py-2 text-xs"
         >
           <Landmark className="h-4 w-4" />
-          {playerFaction === 'IJN'
-            ? '召開大本營會議'
-            : playerFaction === 'KMS'
-            ? '召開最高統帥會議'
-            : playerFaction === 'RN'
-            ? '召開帝國國防會議'
-            : '召開聯席會議'}
+          {t(`hud.councilBtn.${playerFaction}`)}
         </button>
       </div>
 
@@ -92,21 +89,30 @@ export const LeftSidebar: React.FC = () => {
       <div className="flex flex-1 flex-col overflow-hidden p-2.5">
         <div className="mb-2 flex items-center justify-between px-1">
           <span className="text-[10px] font-bold tracking-[0.18em] text-[#c5a059] uppercase">
-            現役艦隊 ({playerFleets.length})
+            {t('hud.activeFleets', { count: playerFleets.length })}
           </span>
         </div>
         <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
           {playerFleets.map((fl) => {
             const isSel = fl.id === selectedFleetId && activePanel === 'FLEET';
+            const dockedBase = fl.baseId ? bases[fl.baseId] : null;
+            const targetBase = fl.targetBaseId ? bases[fl.targetBaseId] : null;
             const locName = fl.baseId
-              ? bases[fl.baseId]?.name ?? '港內'
+              ? dockedBase
+                ? getBaseName(dockedBase)
+                : t('hud.inPort')
               : fl.targetBaseId
-              ? `航向 ${bases[fl.targetBaseId]?.name ?? '海面'}`
+              ? t('hud.sailingTo', {
+                  base: targetBase ? getBaseName(targetBase) : t('hud.seaFallback'),
+                })
               : fl.targetX != null && fl.targetY != null
-              ? `航向公海 (${Math.round(fl.targetX)},${Math.round(fl.targetY)})`
+              ? t('hud.sailingToSea', {
+                  x: Math.round(fl.targetX),
+                  y: Math.round(fl.targetY),
+                })
               : fl.mission === 'PATROL'
-              ? '公海哨戒中'
-              : '公海';
+              ? t('hud.patrollingSea')
+              : t('hud.openSea');
 
             return (
               <button
@@ -121,10 +127,10 @@ export const LeftSidebar: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 truncate text-xs font-bold text-[#f7ecd5]">
                     <Ship className="h-3.5 w-3.5 shrink-0 text-[#c5a059]" />
-                    <span className="truncate">{fl.name}</span>
+                    <span className="truncate">{getFleetName(fl)}</span>
                   </span>
                   <span className="font-mono text-[10px] text-[#9eb5cc]">
-                    {fl.shipIds.length}艦
+                    {t('hud.shipCount', { count: fl.shipIds.length })}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[10px] text-[#a5bbd0]">
@@ -138,17 +144,7 @@ export const LeftSidebar: React.FC = () => {
                         : 'bg-[#b82936]/50 text-[#ffb3ba]'
                     }`}
                   >
-                    {fl.mission === 'IDLE'
-                      ? '待機'
-                      : fl.mission === 'PATROL'
-                      ? '哨戒'
-                      : fl.mission === 'SUPPLY'
-                      ? '運補'
-                      : fl.mission === 'INVADE'
-                      ? '登陸'
-                      : fl.mission === 'BOMBARD'
-                      ? '岸轟'
-                      : '航行'}
+                    {getMissionLabel(fl.mission)}
                   </span>
                 </div>
               </button>

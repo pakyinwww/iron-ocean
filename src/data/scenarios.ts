@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { getBaseName, getFactionName, getScenarioTitle } from '../i18n/helpers';
 import {
   Admiral,
   ALL_FACTIONS,
@@ -49,10 +51,20 @@ export const SCENARIOS: ScenarioDefinition[] = [
 
 export function formatGameDate(
   startDate: { year: number; month: number; day: number },
-  dayCount: number
+  dayCount: number,
+  lang?: string
 ): string {
   const d = new Date(Date.UTC(startDate.year, startDate.month - 1, startDate.day));
   d.setUTCDate(d.getUTCDate() + (dayCount - 1));
+  const activeLang = lang ?? i18n.language;
+  if (activeLang === 'en') {
+    return new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      timeZone: 'UTC',
+    }).format(d);
+  }
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
@@ -418,7 +430,7 @@ export function createInitialGameState(
       activeResearch: null,
       currentOperation: {
         id: `op_${fac}_1`,
-        title: `奪取 ${bases[targetId].name}`,
+        title: i18n.t('hud.opCapture', { base: getBaseName(bases[targetId]) }),
         targetBaseId: targetId,
         type: 'CAPTURE',
         deadlineDay: 90,
@@ -453,8 +465,13 @@ export function createInitialGameState(
         id: 'tg_init_1',
         day: 1,
         dateStr,
-        title: `${scenario.title} — ${FACTION_META[playerFaction].name}就任`,
-        body: `司令長官就任！全球四大洋戰火已燃。本季作戰目標為「奪取 ${bases[opTargets[playerFaction]].name}」。可透過右鍵點擊海面任意處自由航行與哨戒，亦可穿越巴拿馬／蘇伊士運河或大西洋環繞航線轉戰全球！`,
+        title: i18n.t('telegrams.initTitle', {
+          scenario: getScenarioTitle(scenario),
+          faction: getFactionName(playerFaction),
+        }),
+        body: i18n.t('telegrams.initBody', {
+          base: getBaseName(bases[opTargets[playerFaction]]),
+        }),
         category: 'COUNCIL',
         read: false,
       },

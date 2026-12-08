@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { getBaseName } from '../i18n/helpers';
 import { CouncilState, FACTION_META, GameState, isHostile, Resources } from '../types/game';
 
 export function createCouncilSession(state: GameState): CouncilState {
@@ -21,20 +23,13 @@ export function createCouncilSession(state: GameState): CouncilState {
     .filter((b) => isHostile(b.faction, faction))
     .sort((a, b) => b.strategicValue - a.strategicValue);
 
-  const councilTitle: Record<typeof faction, string> = {
-    IJN: `【第 ${quarter} 季大本營御前會議】陸軍參謀本部要求優先撥款大陸戰線，請為帝國海軍爭取造艦與石油配額！`,
-    KMS: `【第 ${quarter} 季最高統帥部會議 (OKW)】陸軍與空軍正爭奪鋼鐵與合成油配額，請為德國海軍爭取 Z 計畫與 U-Boat 預算！`,
-    USN: `【第 ${quarter} 季美軍參謀長聯席會議】歐洲戰區與陸軍航空隊正角逐工業配額，請為美國海軍爭取最大預算！`,
-    RN: `【第 ${quarter} 季帝國國防委員會】本土防空與北非陸戰開銷龐大，請為皇家海軍爭取大西洋與遠東艦隊預算！`,
-  };
-
   return {
     isOpen: true,
     quarter,
     armyShare,
     navyShare,
     negotiationAttemptsLeft: 3,
-    negotiationLog: [councilTitle[faction]],
+    negotiationLog: [i18n.t(`council.openingLog.${faction}`, { quarter })],
     proposedOperationTargetId: enemyBases[0]?.id ?? null,
     budgetAllocated: false,
     quarterlyPool,
@@ -66,31 +61,23 @@ export function negotiateCouncil(
     const successThreshold = Math.min(90, topPolitics - 8);
     if (roll < successThreshold) {
       delta = 7;
-      council.negotiationLog.push(
-        `我方以太平洋制海權戰略分析折服陸軍代表！海軍預算配額 +${delta}%。`
-      );
+      council.negotiationLog.push(i18n.t('council.logs.persuadeSuccess', { delta }));
     } else {
       delta = -2;
-      council.negotiationLog.push(
-        `陸軍代表強硬反駁，強調陸上兵力優先！海軍預算配額 ${delta}%。`
-      );
+      council.negotiationLog.push(i18n.t('council.logs.persuadeFail', { delta }));
     }
   } else if (tactic === 'POLITICAL_PRESSURE') {
     if (politicalCapital < 15) {
-      council.negotiationLog.push('政治威望不足（需要 15 點），無法動用高層施壓！');
+      council.negotiationLog.push(i18n.t('council.logs.pressureNoPolitics'));
       return { ...state, council };
     }
     politicalCapital -= 15;
     delta = 10;
-    council.negotiationLog.push(
-      `動用 15 點政治威望由最高統帥部裁決，強勢奪回 +${delta}% 海軍預算配額！`
-    );
+    council.negotiationLog.push(i18n.t('council.logs.pressureSuccess', { delta }));
   } else if (tactic === 'COMPROMISE') {
     politicalCapital = Math.min(100, politicalCapital + 12);
     delta = -3;
-    council.negotiationLog.push(
-      `適度讓步 3% 配額予陸軍，換取政治威望 +12 與額外石油儲備支持。`
-    );
+    council.negotiationLog.push(i18n.t('council.logs.compromise'));
     council.quarterlyPool = {
       ...council.quarterlyPool,
       oil: council.quarterlyPool.oil + 1500,
@@ -137,7 +124,7 @@ export function finalizeCouncil(
   const newOp = targetBase
     ? {
         id: `op_${faction}_${state.dayCount}`,
-        title: `奪取 ${targetBase.name}`,
+        title: i18n.t('hud.opCapture', { base: getBaseName(targetBase) }),
         targetBaseId: targetBase.id,
         type: 'CAPTURE' as const,
         deadlineDay: state.dayCount + 90,

@@ -1,6 +1,17 @@
 import { formatGameDate } from '../data/scenarios';
 import { createShipFromBlueprint, SHIP_BLUEPRINTS } from '../data/ships';
 import { TECH_TREE } from '../data/tech';
+import i18n from '../i18n';
+import {
+  getBaseName,
+  getBlueprintClassName,
+  getFleetName,
+  getOperationTitle,
+  getShipClassName,
+  getShipName,
+  getTechDescription,
+  getTechName,
+} from '../i18n/helpers';
 import {
   ALL_FACTIONS,
   Base,
@@ -136,12 +147,17 @@ export function advanceOneDay(prevState: GameState): GameState {
         ship.daysRemaining = 0;
         const hq = ship.baseId ? bases[ship.baseId] : null;
         if (ship.faction === prevState.playerFaction) {
+          const shipName = getShipName(ship);
           telegrams = pushTelegram(
             telegrams,
             nextDay,
             dateStr,
-            `新艦竣工：${ship.name}`,
-            `${ship.className}「${ship.name}」已於 ${hq?.name ?? '船塢'} 竣工服役，請至艦隊編組介面配屬作戰艦隊。`,
+            i18n.t('telegrams.shipBuiltTitle', { ship: shipName }),
+            i18n.t('telegrams.shipBuiltBody', {
+              className: getShipClassName(ship),
+              ship: shipName,
+              base: hq ? getBaseName(hq) : i18n.t('telegrams.dockyardFallback'),
+            }),
             'CONSTRUCTION'
           );
         }
@@ -155,12 +171,16 @@ export function advanceOneDay(prevState: GameState): GameState {
         ship.status = 'ACTIVE';
         ship.daysRemaining = 0;
         if (ship.faction === prevState.playerFaction) {
+          const shipName = getShipName(ship);
           telegrams = pushTelegram(
             telegrams,
             nextDay,
             dateStr,
-            `修理完畢：${ship.name}`,
-            `「${ship.name}」已在 ${base?.name ?? '船塢'} 完成大修並恢復滿狀態。`,
+            i18n.t('telegrams.shipRepairedTitle', { ship: shipName }),
+            i18n.t('telegrams.shipRepairedBody', {
+              ship: shipName,
+              base: base ? getBaseName(base) : i18n.t('telegrams.dockyardFallback'),
+            }),
             'CONSTRUCTION'
           );
         }
@@ -182,8 +202,8 @@ export function advanceOneDay(prevState: GameState): GameState {
             telegrams,
             nextDay,
             dateStr,
-            `科技突破：${node.name}`,
-            `${node.description}`,
+            i18n.t('telegrams.techCompleteTitle', { tech: getTechName(node) }),
+            getTechDescription(node),
             'CONSTRUCTION'
           );
         }
@@ -260,12 +280,13 @@ export function advanceOneDay(prevState: GameState): GameState {
         fleet.targetY = null;
         fleet.mission = 'PATROL';
         if (fleet.faction === prevState.playerFaction) {
+          const fleetName = getFleetName(fleet);
           telegrams = pushTelegram(
             telegrams,
             nextDay,
             dateStr,
-            `公海就位：${fleet.name}`,
-            `${fleet.name} 已抵達指定太平洋海域並展開哨戒待命，將自動攔截接近的敵艦隊。`,
+            i18n.t('telegrams.seaArrivedTitle', { fleet: fleetName }),
+            i18n.t('telegrams.seaArrivedBody', { fleet: fleetName }),
             'LOGISTICS'
           );
         }
@@ -352,12 +373,18 @@ export function advanceOneDay(prevState: GameState): GameState {
             fleet.cargoAmmo = 0;
 
             if (fleet.faction === prevState.playerFaction) {
+              const baseName = getBaseName(nextBase);
               telegrams = pushTelegram(
                 telegrams,
                 nextDay,
                 dateStr,
-                `運補抵達：${nextBase.name}`,
-                `${fleet.name} 安全抵達 ${nextBase.name}，卸載燃料 ${addedFuel}、彈藥 ${addedAmmo}。`,
+                i18n.t('telegrams.supplyArrivedTitle', { base: baseName }),
+                i18n.t('telegrams.supplyArrivedBody', {
+                  fleet: getFleetName(fleet),
+                  base: baseName,
+                  fuel: addedFuel,
+                  ammo: addedAmmo,
+                }),
                 'LOGISTICS'
               );
             }
@@ -441,8 +468,11 @@ export function advanceOneDay(prevState: GameState): GameState {
             telegrams,
             nextDay,
             dateStr,
-            `戰略目標達成：${op.title}！`,
-            `作戰大獲全勝！最高統帥部嘉獎資金 +${op.rewardFunds}、政治威望 +${op.rewardPoliticalCapital}。`,
+            i18n.t('telegrams.opCompletedTitle', { title: getOperationTitle(op, bases) }),
+            i18n.t('telegrams.opCompletedBody', {
+              funds: op.rewardFunds,
+              politics: op.rewardPoliticalCapital,
+            }),
             'COUNCIL'
           );
         }
@@ -454,8 +484,8 @@ export function advanceOneDay(prevState: GameState): GameState {
             telegrams,
             nextDay,
             dateStr,
-            `作戰目標逾期未達成：${op.title}`,
-            `未能於期限內達成目標，政治威望 -15。請在下季會議中重整態勢。`,
+            i18n.t('telegrams.opFailedTitle', { title: getOperationTitle(op, bases) }),
+            i18n.t('telegrams.opFailedBody'),
             'COUNCIL'
           );
         }
@@ -531,10 +561,17 @@ export function advanceOneDay(prevState: GameState): GameState {
           nextState.telegrams,
           nextDay,
           dateStr,
-          `世界戰報：${finalB.locationName}海戰`,
-          `${finalB.attackerFaction} 與 ${finalB.defenderFaction} 爆發激戰！${
-            finalB.baseCaptured ? `${finalB.locationName}已易手！` : '雙方各有戰損。'
-          }`,
+          i18n.t('telegrams.worldBattleTitle', { location: finalB.locationName }),
+          finalB.baseCaptured
+            ? i18n.t('telegrams.worldBattleCaptured', {
+                atk: finalB.attackerFaction,
+                def: finalB.defenderFaction,
+                location: finalB.locationName,
+              })
+            : i18n.t('telegrams.worldBattleDraw', {
+                atk: finalB.attackerFaction,
+                def: finalB.defenderFaction,
+              }),
           'BATTLE'
         ),
       };
@@ -599,7 +636,10 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
       const hqId = FACTION_META[aiFaction].hqBaseId;
       const newShip = createShipFromBlueprint(
         bp.id,
-        `${bp.className}-${state.dayCount}號艦`,
+        i18n.t('telegrams.aiShipName', {
+          className: getBlueprintClassName(bp),
+          day: state.dayCount,
+        }),
         {
           baseId: hqId,
           status: 'BUILDING',

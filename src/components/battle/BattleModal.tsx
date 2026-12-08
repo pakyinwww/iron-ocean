@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Flame, Moon, Plane, Shield, Wind } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getShipNameByString, getWeatherLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { BattleState, FACTION_META, TacticalStance } from '../../types/game';
 
 export const BattleModal: React.FC = () => {
+  const { t } = useTranslation();
   const battle = useGameStore((s) => s.activeBattle);
   const stepBattle = useGameStore((s) => s.stepBattle);
   const finishBattle = useGameStore((s) => s.finishBattle);
@@ -20,26 +23,26 @@ export const BattleModal: React.FC = () => {
   }> = [
     {
       id: 'ALL_OUT',
-      label: '全力進攻',
-      desc: '戰艦與巡洋艦全火力砲雷擊決戰',
+      label: t('battle.stances.ALL_OUT.label'),
+      desc: t('battle.stances.ALL_OUT.desc'),
       icon: Flame,
     },
     {
       id: 'CARRIER_STANDOFF',
-      label: '遠距空襲',
-      desc: '拉開距離避免砲戰，發動第二波艦載機打擊',
+      label: t('battle.stances.CARRIER_STANDOFF.label'),
+      desc: t('battle.stances.CARRIER_STANDOFF.desc'),
       icon: Plane,
     },
     {
       id: 'NIGHT_TORPEDO',
-      label: '夜戰突擊',
-      desc: '切入近距夜戰，魚雷威力暴增',
+      label: t('battle.stances.NIGHT_TORPEDO.label'),
+      desc: t('battle.stances.NIGHT_TORPEDO.desc'),
       icon: Moon,
     },
     {
       id: 'RETREAT',
-      label: '煙幕撤退',
-      desc: '保存主力艦艇，施放煙幕脫離戰場',
+      label: t('battle.stances.RETREAT.label'),
+      desc: t('battle.stances.RETREAT.desc'),
       icon: Wind,
     },
   ];
@@ -53,11 +56,14 @@ export const BattleModal: React.FC = () => {
             <Crosshair className="h-5 w-5 text-[#f07b85]" />
             <div>
               <h2 className="text-base font-bold tracking-wider">
-                海空遭遇戰 — {battle.locationName}
+                {t('battle.headerTitle', { location: battle.locationName })}
               </h2>
               <p className="text-[11px] text-[#b8c7d9]">
-                天候：{battle.weather === 'CLEAR' ? '晴朗' : battle.weather === 'CLOUDY' ? '多雲' : '暴風雨'}
-                ・先制索敵：{battle.reconWinner === 'TIE' ? '均勢' : battle.reconWinner}
+                {t('battle.headerMeta', {
+                  weather: getWeatherLabel(battle.weather),
+                  recon:
+                    battle.reconWinner === 'TIE' ? t('battle.reconTie') : battle.reconWinner,
+                })}
               </p>
             </div>
           </div>
@@ -66,10 +72,10 @@ export const BattleModal: React.FC = () => {
           <div className="flex items-center gap-1.5 font-mono text-[11px]">
             {(
               [
-                { id: 'RECON', label: '1.索敵' },
-                { id: 'AIR', label: '2.航空戰' },
-                { id: 'SURFACE', label: '3.砲雷擊' },
-                { id: 'RESULT', label: '4.戰報' },
+                { id: 'RECON', label: t('battle.phases.RECON') },
+                { id: 'AIR', label: t('battle.phases.AIR') },
+                { id: 'SURFACE', label: t('battle.phases.SURFACE') },
+                { id: 'RESULT', label: t('battle.phases.RESULT') },
               ] as const
             ).map((p) => (
               <span
@@ -96,9 +102,12 @@ export const BattleModal: React.FC = () => {
           {/* Attacker Fleet */}
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
-              <span>進攻方 ({battle.attackerFaction})</span>
+              <span>{t('battle.attacker', { faction: battle.attackerFaction })}</span>
               <span className="font-mono text-[10px]">
-                存活 {battle.attackerShips.filter((s) => !s.sunk).length}/{battle.attackerShips.length}
+                {t('battle.aliveCount', {
+                  alive: battle.attackerShips.filter((s) => !s.sunk).length,
+                  total: battle.attackerShips.length,
+                })}
               </span>
             </div>
             <div className="space-y-1.5">
@@ -113,10 +122,10 @@ export const BattleModal: React.FC = () => {
                 >
                   <div className="flex justify-between font-bold">
                     <span>
-                      [{s.shipClass}] {s.name}
+                      [{s.shipClass}] {getShipNameByString(s.name)}
                     </span>
                     <span className="font-mono text-[10px]">
-                      {s.sunk ? '擊沉' : `${s.hp}/${s.maxHp}`}
+                      {s.sunk ? t('battle.sunk') : `${s.hp}/${s.maxHp}`}
                     </span>
                   </div>
                   <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-[#ddd0b6]">
@@ -134,7 +143,7 @@ export const BattleModal: React.FC = () => {
           <div className="flex flex-col rounded border border-[#8c6d3f]/50 bg-[#faf3e3] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
               <Shield className="h-4 w-4 text-[#8c6d3f]" />
-              戰場即時電報
+              {t('battle.combatLogTitle')}
             </div>
             <div className="flex-1 space-y-2 overflow-y-auto pr-1 text-[11px] leading-relaxed">
               {battle.logs.map((entry, idx) => (
@@ -159,17 +168,20 @@ export const BattleModal: React.FC = () => {
           {/* Defender Fleet / Base */}
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
-              <span>防禦方 ({battle.defenderFaction})</span>
+              <span>{t('battle.defender', { faction: battle.defenderFaction })}</span>
               <span className="font-mono text-[10px]">
-                存活 {battle.defenderShips.filter((s) => !s.sunk).length}/{battle.defenderShips.length}
+                {t('battle.aliveCount', {
+                  alive: battle.defenderShips.filter((s) => !s.sunk).length,
+                  total: battle.defenderShips.length,
+                })}
               </span>
             </div>
             {battle.defenderShips.length === 0 ? (
               <div className="rounded bg-[#efe4cc] p-3 text-center text-[11px] text-[#5e4d36]">
-                無駐防艦隊，僅由陸上要塞守軍與基地航空隊迎擊！
+                {t('battle.noDefendingFleet')}
                 {battle.garrisonDamageDealt > 0 && (
                   <div className="mt-1 font-bold text-[#8c1925]">
-                    守軍已損失：{battle.garrisonDamageDealt}
+                    {t('battle.garrisonLoss', { dmg: battle.garrisonDamageDealt })}
                   </div>
                 )}
               </div>
@@ -186,10 +198,10 @@ export const BattleModal: React.FC = () => {
                   >
                     <div className="flex justify-between font-bold">
                       <span>
-                        [{s.shipClass}] {s.name}
+                        [{s.shipClass}] {getShipNameByString(s.name)}
                       </span>
                       <span className="font-mono text-[10px]">
-                        {s.sunk ? '擊沉' : `${s.hp}/${s.maxHp}`}
+                        {s.sunk ? t('battle.sunk') : `${s.hp}/${s.maxHp}`}
                       </span>
                     </div>
                     <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-[#ddd0b6]">
@@ -245,7 +257,7 @@ export const BattleModal: React.FC = () => {
                 onClick={() => stepBattle()}
                 className="brass-btn rounded px-6 py-2 text-sm shadow"
               >
-                放飛艦載機 — 進入航空戰階段 →
+                {t('battle.btnToAir')}
               </button>
             )}
             {battle.phase === 'AIR' && (
@@ -253,7 +265,9 @@ export const BattleModal: React.FC = () => {
                 onClick={() => stepBattle(selectedStance)}
                 className="crimson-btn rounded px-6 py-2 text-sm shadow"
               >
-                執行「{stanceOptions.find((o) => o.id === selectedStance)?.label}」— 砲雷擊接戰 →
+                {t('battle.btnToSurface', {
+                  stance: stanceOptions.find((o) => o.id === selectedStance)?.label ?? '',
+                })}
               </button>
             )}
             {battle.phase === 'SURFACE' && (
@@ -261,7 +275,7 @@ export const BattleModal: React.FC = () => {
                 onClick={() => stepBattle()}
                 className="brass-btn rounded px-6 py-2 text-sm shadow"
               >
-                統計戰果與損傷報告 →
+                {t('battle.btnToResult')}
               </button>
             )}
             {battle.phase === 'RESULT' && (
@@ -269,7 +283,7 @@ export const BattleModal: React.FC = () => {
                 onClick={() => finishBattle()}
                 className="navy-btn rounded px-7 py-2 text-sm shadow"
               >
-                確認戰報 — 返回太平洋戰略海圖
+                {t('battle.btnFinish')}
               </button>
             )}
           </div>
